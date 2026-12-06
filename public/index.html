@@ -160,6 +160,18 @@ html, body { height: 100%; background: var(--bg); color: var(--t1); font-family:
 .home-row-left { display: flex; align-items: center; gap: 17px; }
 .home-row-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
 .home-row-label { font-size: 16px; color: var(--t1); }
+
+/* Falta categorizar */
+#pendentes { width: 100%; }
+.pend { margin: 16px 16px 4px; padding: 14px 16px 6px; background: var(--s1); border: 1px solid var(--border); border-radius: 18px; }
+.pend-title { font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--t2); display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.pend-count { background: var(--orange); color: #000; border-radius: 999px; padding: 1px 8px; font-size: 12px; letter-spacing: 0; }
+.pend-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.pend-info { min-width: 0; }
+.pend-text { font-size: 15px; color: var(--t1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pend-meta { font-size: 12px; color: var(--t3); margin-top: 2px; }
+.pend-select { flex: none; max-width: 46%; background: var(--s3); color: var(--t1); border: 1px solid var(--border); border-radius: 999px; padding: 8px 12px; font-size: 14px; font-family: inherit; }
+.pend-select:disabled { opacity: .5; }
 .home-row-val { font-size: 16px; font-weight: 700; }
 
 /* ══════════════════════════════════════════════════
@@ -660,9 +672,70 @@ function renderHome(d) {
       </div>
     </div>
 
+    <div id="pendentes"></div>
+
     ${renderGoals(d)}
   `;
+  carregarPendentes();
+}
 
+// ── Falta categorizar ────────────────────────────────────────
+function escHtml(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function carregarPendentes() {
+  const box = document.getElementById('pendentes');
+  if (!box) return;
+  try {
+    const res = await fetch(API + '/api/pendentes');
+    const { pendentes = [], categorias = [] } = await res.json();
+    const alvo = document.getElementById('pendentes');
+    if (!alvo) return;
+    if (!pendentes.length) { alvo.innerHTML = ''; return; }
+    const opcoes = categorias.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
+    alvo.innerHTML = `
+      <div class="pend">
+        <div class="pend-title">Falta categorizar <span class="pend-count">${pendentes.length}</span></div>
+        ${pendentes.map(p => {
+          const quando = p.data ? new Date(p.data).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '';
+          const meta = [quando, p.quem].filter(Boolean).map(escHtml).join(' · ');
+          return `
+          <div class="pend-item" id="pend-${p.linha}">
+            <div class="pend-info">
+              <div class="pend-text">${escHtml(p.texto)}</div>
+              <div class="pend-meta">${meta}</div>
+            </div>
+            <select class="pend-select" aria-label="Categoria de ${escHtml(p.texto)}" onchange="categorizarPendente(${p.linha}, this)">
+              <option value="">Categoria</option>${opcoes}
+            </select>
+          </div>`;
+        }).join('')}
+      </div>`;
+  } catch {
+    box.innerHTML = '';
+  }
+}
+
+async function categorizarPendente(linha, select) {
+  const categoria = select.value;
+  if (!categoria) return;
+  select.disabled = true;
+  try {
+    const res = await fetch(API + '/api/pendentes/' + linha + '/categoria', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ categoria }),
+    });
+    if (!res.ok && res.status !== 409) throw new Error('falhou');
+    dashData = null; // os totais por categoria mudaram
+    carregarPendentes();
+  } catch {
+    select.disabled = false;
+    select.value = '';
+    const item = document.getElementById('pend-' + linha);
+    if (item) item.querySelector('.pend-meta').textContent = 'Não consegui gravar. Tente de novo.';
+  }
 }
 
 // ── Sub-page renderers ───────────────────────────────────────

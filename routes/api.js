@@ -10,6 +10,7 @@ const { chat, clearHistory } = require('../services/claude');
 const crypto = require('crypto');
 const { enviarAlertaImediato, testarBot, processarAtualizacao, getBot } = require('../services/telegram');
 const { botAtivo, registrarCompraApplePay } = require('../services/bot');
+const inbox = require('../services/inbox');
 const { getMetas, setMeta, deleteMeta } = require('../services/metas');
 
 const { MESES, getBillingMonth, getDiasDecorridos, getDiasRestantes } = require('../services/ciclo');
@@ -235,6 +236,40 @@ router.post('/applepay', async (req, res) => {
   } catch (err) {
     console.error('/api/applepay error:', err.message);
     res.status(400).json({ error: err.message });
+  }
+});
+
+// ─── Gastos sem categoria ─────────────────────────────────
+// GET  /api/pendentes                  lista os gastos ainda sem categoria e as categorias
+// POST /api/pendentes/:linha/categoria { categoria }  grava a categoria de um gasto
+router.get('/pendentes', async (req, res) => {
+  if (!botAtivo()) return res.json({ pendentes: [], categorias: [] });
+  try {
+    const [pendentes, categorias] = await Promise.all([inbox.listarPendentes(), inbox.getCategorias()]);
+    res.json({ pendentes, categorias });
+  } catch (err) {
+    console.error('/api/pendentes error:', err.message);
+    res.status(500).json({ error: 'Não consegui ler os gastos pendentes.' });
+  }
+});
+
+router.post('/pendentes/:linha/categoria', async (req, res) => {
+  if (!botAtivo()) return res.status(404).json({ error: 'Não encontrado.' });
+  const linha = Number(req.params.linha);
+  const pedida = String((req.body || {}).categoria || '').trim();
+  if (!Number.isInteger(linha) || linha < 2) return res.status(400).json({ error: 'Gasto inválido.' });
+  try {
+    const categorias = await inbox.getCategorias();
+    const categoria = categorias.find(c => c === pedida);
+    if (!categoria) return res.status(400).json({ error: 'Categoria não encontrada.' });
+    const resultado = await inbox.definirCategoria(linha, categoria);
+    if (!resultado.ok) return res.status(409).json({ error: 'Esse gasto já estava categorizado.' });
+    ctxCache = null;
+    ctxCacheTime = 0;
+    res.json({ ok: true, texto: resultado.texto, categoria });
+  } catch (err) {
+    console.error('/api/pendentes categoria error:', err.message);
+    res.status(500).json({ error: 'Não consegui gravar a categoria.' });
   }
 });
 
