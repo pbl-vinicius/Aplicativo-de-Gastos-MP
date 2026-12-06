@@ -50,3 +50,30 @@ test('acha a célula da meta pelo rótulo e pelo mês', () => {
   assert.strictEqual(acharCelulaMeta(rows, 'Mar'), null);
   assert.strictEqual(acharCelulaMeta([['', 'Jan']], 'Jan'), null);
 });
+
+// ─── Provisões: a compra real abate a provisão da mesma categoria ───
+const { abaterProvisoes, secaoDoTitulo } = require('../services/provisoes');
+test('compra com data abate a provisão da categoria, até zerar', () => {
+  const p = (descricao, valor, categoria) => ({ data: '', descricao, valor, categoria, secao: 'provisionados' });
+  const c = (descricao, valor, categoria, data = '2026-12-01') => ({ data, descricao, valor, categoria, secao: 'lancado' });
+  const r = abaterProvisoes([
+    p('Gasolina', 800, 'Carro'), p('Mercado Extra', 400, 'Mercado'), p('Saídas', 400, 'Lazer'),
+    c('posto', 200, 'Carro'), c('estacionamento', 30, 'Carro'),
+    c('mercado', 300, 'Mercado'), c('mercado', 250, 'Mercado'),   // passa da provisão
+    c('seguro 9/10', 339, 'Carro'),                                // parcela não abate
+    { data: '', descricao: 'Carro 8/18', valor: 2222, categoria: 'Carro', secao: 'fixos' }, // fixo não abate
+    c('sem categoria', 50, ''),
+  ]);
+  const por = Object.fromEntries(r.itens.map(i => [i.categoria, i]));
+  assert.strictEqual(por.Carro.abatido, 230);
+  assert.strictEqual(por.Carro.sobra, 570);
+  assert.strictEqual(por.Mercado.abatido, 400);
+  assert.strictEqual(por.Mercado.sobra, 0);
+  assert.strictEqual(por.Lazer.abatido, 0);
+  assert.strictEqual(r.totalAbatido, 630);
+});
+test('reconhece os títulos das seções do Extrato', () => {
+  assert.strictEqual(secaoDoTitulo('⬇ Provisionados ⬇'), 'provisionados');
+  assert.strictEqual(secaoDoTitulo('⬇  Base para funcionarm, não mexer ⬇'), 'outros');
+  assert.strictEqual(secaoDoTitulo('2026-12-01'), null);
+});

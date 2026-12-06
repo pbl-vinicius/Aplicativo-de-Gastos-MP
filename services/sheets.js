@@ -4,6 +4,7 @@
  */
 
 const { google } = require('googleapis');
+const { abaterProvisoes, secaoDoTitulo } = require('./provisoes');
 
 // Autenticação via conta de serviço
 function getAuth() {
@@ -176,7 +177,10 @@ async function getExtrato(mesIndex = 4) {
   const rows = await readRange(range);
 
   const transacoes = [];
+  let secao = 'fixos';
   rows.forEach(row => {
+    const titulo = secaoDoTitulo(row[0]);
+    if (titulo) { secao = titulo; return; }
     const data      = row[0]; // BF — data (vazia para despesas fixas)
     const descricao = row[1]; // BG — descrição
     const valor     = parseBRL(row[2]); // BH — valor
@@ -184,7 +188,7 @@ async function getExtrato(mesIndex = 4) {
     const categoria = row[4]; // BJ
 
     if (descricao && valor) { // data pode ser vazia (despesas fixas não têm data)
-      transacoes.push({ data, descricao, valor, tipo, categoria });
+      transacoes.push({ data, descricao, valor, tipo, categoria, secao: data ? 'lancado' : secao });
     }
   });
 
@@ -241,6 +245,13 @@ async function getContextoCompleto(mesAtual = 'Mai') {
     };
   });
 
+  // A compra real abate a provisão da mesma categoria (a planilha soma as duas).
+  const provisoes = abaterProvisoes(transacoes);
+  const totalGastoPlanilha = totalGasto;
+  const totalGastoApp = totalGasto - provisoes.totalAbatido;
+  const balancoApp = balanco + provisoes.totalAbatido;
+  if (historico[mesAtual]) { historico[mesAtual].totalGasto = totalGastoApp; historico[mesAtual].balanco = balancoApp; }
+
   return {
     mesAtual,
     receita,
@@ -251,10 +262,12 @@ async function getContextoCompleto(mesAtual = 'Mai') {
     torrar,
     objetivos,
     investimentos,
-    totalGasto,
-    balanco,
+    totalGasto: totalGastoApp,
+    totalGastoPlanilha,
+    provisoes,
+    balanco: balancoApp,
     metaEconomia,
-    saldoRestante: balanco - metaEconomia,
+    saldoRestante: balancoApp - metaEconomia,
     categorias,
     categoriasHistorico,
     investimentosDetalhe,

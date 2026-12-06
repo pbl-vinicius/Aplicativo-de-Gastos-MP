@@ -988,11 +988,24 @@ function renderMetas() {
 
     <section class="card">
       <div class="card-h"><div class="card-t">Projeção</div><div class="card-s">até ${dm(c.fim)}</div></div>
-      <div class="row"><div class="row-main"><div class="row-t">Gasto até agora</div><div class="row-s aviso-s">fixos, parcelas, provisões e o dia a dia</div></div><div class="row-v num">${brl0(d.totalGasto)}</div></div>
+      <div class="row"><div class="row-main"><div class="row-t">Gasto até agora</div><div class="row-s aviso-s">${(d.provisoes || {}).totalAbatido > 0 ? 'fixos, parcelas e o dia a dia, já sem contar duas vezes ' + brl0(d.provisoes.totalAbatido) + ' de provisões usadas' : 'fixos, parcelas, provisões e o dia a dia'}</div></div><div class="row-v num">${brl0(d.totalGasto)}</div></div>
       <div class="row"><div class="row-main"><div class="row-t">Previsão de gasto no mês</div><div class="row-s aviso-s">mais ${brl0(c.ritmoDia)} por dia nos ${Math.max(0, c.totalDias - c.hoje)} dias que faltam${c.pontuais > 0 ? ', sem repetir as compras grandes' : ''}</div></div><div class="row-v num">${brl0(c.gastoProjetado)}</div></div>
       <div class="row"><div class="row-main"><div class="row-t">${c.sobraProjetada >= 0 ? 'Sobra prevista' : 'Falta prevista'}</div><div class="row-s aviso-s">receita de ${brl0(d.receita)} menos a previsão</div></div><div class="row-v num">${brl0(Math.abs(c.sobraProjetada))}</div></div>
       <p class="veredito">${fraseDaMeta(d, c, meta)}</p>
     </section>
+
+    ${((d.provisoes || {}).itens || []).length ? `<section class="card">
+      <div class="card-h"><div class="card-t">Provisões</div><div class="card-s">reservado no mês</div></div>
+      ${d.provisoes.itens.map(it => {
+        const pct = it.provisao > 0 ? Math.round(it.usado / it.provisao * 100) : 0;
+        const cls = pct > 100 ? 'bad' : pct >= 80 ? 'warn' : 'ok';
+        return `<div class="goal">
+          <div class="goal-top"><span class="goal-n">${esc(it.categoria)}</span><span class="goal-v num"><b>${brl0(it.usado)}</b> de ${brl0(it.provisao)}</span></div>
+          <div class="track"><div class="fill ${cls}" style="width:${Math.min(100, pct)}%"></div></div>
+          <div class="goal-b"><span class="num">${pct}% usado</span><span class="num">${it.usado > it.provisao ? 'passou ' + brl0(it.usado - it.provisao) : 'sobra ' + brl0(it.sobra)}</span></div>
+        </div>`;
+      }).join('')}
+    </section>` : ''}
 
     ${serie.length > 1 ? `<section class="card"><div class="card-h"><div class="card-t">Sobra por mês</div><div class="card-s">toque numa barra</div></div>${barras(serie, 'sobra', 'sobrou')}</section>` : ''}
 
