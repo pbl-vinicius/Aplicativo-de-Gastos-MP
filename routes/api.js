@@ -5,7 +5,8 @@
 
 const express = require('express');
 const router = express.Router();
-const { getContextoCompleto, getDashboard } = require('../services/sheets');
+const { getContextoCompleto, getDashboard, getExtrato } = require('../services/sheets');
+const { acharAvisos } = require('../services/avisos');
 const { chat, clearHistory } = require('../services/claude');
 const crypto = require('crypto');
 const { enviarAlertaImediato, testarBot, processarAtualizacao, getBot } = require('../services/telegram');
@@ -240,6 +241,29 @@ router.post('/applepay', async (req, res) => {
   } catch (err) {
     console.error('/api/applepay error:', err.message);
     res.status(400).json({ error: err.message });
+  }
+});
+
+// ─── GET /api/avisos ──────────────────────────────────────
+// Lançamentos que parecem repetidos no mês da fatura, para conferir na planilha.
+// Só leitura: nada é apagado nem alterado.
+let avisosCache = null;
+let avisosCacheTime = 0;
+router.get('/avisos', async (req, res) => {
+  try {
+    if (!avisosCache || Date.now() - avisosCacheTime > CACHE_TTL) {
+      const ctx = await getCtx();
+      const idx = MESES.indexOf(ctx.mesAtual);
+      const anterior = idx > 0 ? await getExtrato(idx - 1) : [];
+      avisosCache = acharAvisos(ctx.transacoes || [], anterior, {
+        mes: ctx.mesAtual, mesAnterior: idx > 0 ? MESES[idx - 1] : '', ano: cicloAtual().fim.getFullYear(),
+      });
+      avisosCacheTime = Date.now();
+    }
+    res.json({ avisos: avisosCache });
+  } catch (err) {
+    console.error('/api/avisos error:', err.message);
+    res.json({ avisos: [] });
   }
 });
 

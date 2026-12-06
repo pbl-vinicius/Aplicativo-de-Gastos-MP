@@ -140,6 +140,8 @@ html[data-theme="light"] .busca, html[data-theme="light"] .f-inp, html[data-them
 .busca:focus, .f-inp:focus, .f-sel:focus, .pend-select:focus { border-color: var(--t2); }
 
 /* Falta categorizar */
+.aviso-s { white-space: normal; }
+.chip-mini { padding: 8px 13px; font-size: 12.5px; flex: none; color: var(--t2); }
 .count { font-family: var(--mono); font-size: 11px; font-weight: 500; color: var(--bg); background: var(--t1); border-radius: 999px; padding: 2px 8px; margin-left: 10px; vertical-align: 2px; }
 .pend-select, .f-sel { -webkit-appearance: none; appearance: none; background: var(--s2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23888' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 14px center; border: 1px solid transparent; border-radius: 999px; padding: 10px 34px 10px 16px; font-size: 13.5px; font-weight: 500; max-width: 150px; outline: none; }
 
@@ -608,18 +610,19 @@ function renderHome() {
       </div>
     </section>
 
-    <div id="pendentes"></div>
-
-    <section class="card">
-      <div class="card-h"><div class="card-t">Ritmo do mês</div><div class="card-s">gasto acumulado</div></div>
-      ${graficoRitmo()}
-    </section>
-
     <div class="trio">
       <div><div class="trio-l">Receita</div><div class="trio-v num">${brl0(d.receita)}</div></div>
       <div><div class="trio-l">Gasto</div><div class="trio-v num">${brl0(d.totalGasto)}</div></div>
       <div><div class="trio-l">Meta</div><div class="trio-v num">${d.metaEconomia > 0 ? brl0(d.metaEconomia) : 'sem meta'}</div></div>
     </div>
+
+    <div id="pendentes"></div>
+    <div id="avisos"></div>
+
+    <section class="card">
+      <div class="card-h"><div class="card-t">Ritmo do mês</div><div class="card-s">gasto acumulado</div></div>
+      ${graficoRitmo()}
+    </section>
 
     <section class="card">
       <div class="card-h"><div class="card-t">Últimos gastos</div><button class="link" onclick="goMain('gastos')">Ver todos</button></div>
@@ -627,6 +630,7 @@ function renderHome() {
     </section>`;
   ligarRitmo();
   carregarPendentes();
+  carregarAvisos();
 }
 
 // Linha do gasto acumulado contra o ritmo ideal. Sem texto dentro do SVG: o resumo fica em cima.
@@ -724,6 +728,40 @@ async function categorizarPendente(linha, select) {
     const item = $('pend-' + linha);
     if (item) item.querySelector('.row-s').textContent = 'Não consegui gravar. Tente de novo.';
   }
+}
+
+// ── Vale conferir (possíveis repetidos) ──────────────────────
+function avisosVistos() { try { return JSON.parse(localStorage.getItem('avisosVistos') || '[]'); } catch { return []; } }
+async function carregarAvisos() {
+  const alvo = $('avisos');
+  if (!alvo) return;
+  try {
+    const res = await fetch(API + '/api/avisos');
+    const { avisos = [] } = await res.json();
+    const vistos = avisosVistos();
+    const lista = avisos.filter(a => !vistos.includes(a.id));
+    if (!lista.length) { alvo.innerHTML = ''; return; }
+    alvo.innerHTML = `
+      <section class="card">
+        <div class="card-h"><div class="card-t">Vale conferir<span class="count">${lista.length}</span></div><div class="card-s">pode estar repetido</div></div>
+        ${lista.map((a, i) => `
+          <div class="row">
+            <div class="row-main"><div class="row-t aviso-s">${esc(a.titulo)}</div><div class="row-s aviso-s">${esc(a.detalhe)}</div></div>
+            <div class="row-v num">${brl(a.valor)}</div>
+            <button class="chip chip-mini" onclick="marcarAvisoVisto(${i})" aria-label="Já conferi ${esc(a.titulo)}">Já vi</button>
+          </div>`).join('')}
+      </section>`;
+    alvo._lista = lista;
+  } catch { alvo.innerHTML = ''; }
+}
+function marcarAvisoVisto(i) {
+  const alvo = $('avisos');
+  const a = alvo && alvo._lista && alvo._lista[i];
+  if (!a) return;
+  const vistos = avisosVistos();
+  vistos.push(a.id);
+  localStorage.setItem('avisosVistos', JSON.stringify(vistos.slice(-200)));
+  carregarAvisos();
 }
 
 // ── Gastos ───────────────────────────────────────────────────
