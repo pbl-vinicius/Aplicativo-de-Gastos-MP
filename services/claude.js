@@ -4,7 +4,7 @@
  */
 
 const Anthropic = require('@anthropic-ai/sdk');
-const { CLOSING_DAY, getDiasRestantes } = require('./ciclo');
+const { DIAS_ANTES_DO_VENCIMENTO, getDiasRestantes } = require('./ciclo');
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -127,7 +127,7 @@ Não faz rodeios — vai direto ao número e ao insight. Usa emojis com moderaç
 
 CONTEXTO FINANCEIRO ATUAL (${ctx.dataConsulta}):
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Mês atual (ciclo da fatura, fecha dia ${CLOSING_DAY}): ${ctx.mesAtual}
+Mês atual (ciclo da fatura do cartão, que fecha ${DIAS_ANTES_DO_VENCIMENTO} dias antes do vencimento no dia 1): ${ctx.mesAtual}
 Receita: R$ ${fmt(ctx.receita)}
 Total gasto até agora: R$ ${fmt(ctx.totalGasto)}
 Saldo restante: R$ ${fmt(ctx.saldoRestante)}

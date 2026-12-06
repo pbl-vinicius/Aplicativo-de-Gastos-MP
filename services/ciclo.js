@@ -1,12 +1,16 @@
 /**
  * services/ciclo.js
  * Ciclo da fatura do cartão: fonte única para "qual é o mês vigente".
- * O ciclo fecha no dia CLOSING_DAY. Do dia seguinte em diante, os gastos
- * já pertencem ao mês seguinte (ex: 25/05 → ciclo de junho).
+ *
+ * A fatura vence no dia 1 e fecha DIAS_ANTES_DO_VENCIMENTO dias antes.
+ * O dia do fechamento já é o primeiro dia do ciclo seguinte ("melhor dia de compra"),
+ * então ele muda com o tamanho do mês: dia 25 em meses de 31 dias, 24 em meses de 30,
+ * 22 em fevereiro. Ex: 24/11 → ciclo de dezembro; 24/12 → ainda ciclo de dezembro.
+ *
  * As datas são sempre calculadas no fuso de São Paulo, porque o servidor roda em UTC.
  */
 
-const CLOSING_DAY = 24;
+const DIAS_ANTES_DO_VENCIMENTO = 7;
 const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 const DIA_MS = 86400000;
 
@@ -19,28 +23,38 @@ function hojeSP(now = new Date()) {
   return { year: p('year'), month: p('month') - 1, day: p('day') };
 }
 
-// Mês de fatura vigente. Ex: dia 25/05 → 'Jun' (o ciclo de maio fechou dia 24/05).
+// Primeiro dia do ciclo que começa dentro do mês calendário informado (timestamp UTC).
+// É o dia 1 do mês seguinte menos DIAS_ANTES_DO_VENCIMENTO. Date.UTC normaliza meses fora de 0..11.
+function inicioDoCicloNoMes(year, month) {
+  return Date.UTC(year, month + 1, 1) - DIAS_ANTES_DO_VENCIMENTO * DIA_MS;
+}
+
+// Ciclo vigente: mês da fatura (0-indexado), início e fim (timestamps UTC, fim inclusivo) e hoje.
+function cicloAtual(now) {
+  const { year, month, day } = hojeSP(now);
+  const hoje = Date.UTC(year, month, day);
+  const viradaDesteMes = inicioDoCicloNoMes(year, month);
+  if (hoje >= viradaDesteMes) {
+    return { mes: (month + 1) % 12, inicio: viradaDesteMes, fim: inicioDoCicloNoMes(year, month + 1) - DIA_MS, hoje };
+  }
+  return { mes: month, inicio: inicioDoCicloNoMes(year, month - 1), fim: viradaDesteMes - DIA_MS, hoje };
+}
+
+// Mês de fatura vigente. Ex: 25/05 → 'Jun' (a fatura de maio fechou nesse dia).
 function getBillingMonth(now) {
-  const { month, day } = hojeSP(now);
-  return day > CLOSING_DAY ? MESES[(month + 1) % 12] : MESES[month];
+  return MESES[cicloAtual(now).mes];
 }
 
 // Dias decorridos desde o início do ciclo atual (contando hoje).
 function getDiasDecorridos(now) {
-  const { year, month, day } = hojeSP(now);
-  const inicio = day > CLOSING_DAY
-    ? Date.UTC(year, month, CLOSING_DAY + 1)
-    : Date.UTC(year, month - 1, CLOSING_DAY + 1);
-  return Math.max(1, Math.round((Date.UTC(year, month, day) - inicio) / DIA_MS) + 1);
+  const c = cicloAtual(now);
+  return Math.round((c.hoje - c.inicio) / DIA_MS) + 1;
 }
 
-// Dias restantes até o fechamento do ciclo atual (contando hoje).
+// Dias restantes até o fim do ciclo atual (contando hoje).
 function getDiasRestantes(now) {
-  const { year, month, day } = hojeSP(now);
-  const fim = day > CLOSING_DAY
-    ? Date.UTC(year, month + 1, CLOSING_DAY)
-    : Date.UTC(year, month, CLOSING_DAY);
-  return Math.round((fim - Date.UTC(year, month, day)) / DIA_MS) + 1;
+  const c = cicloAtual(now);
+  return Math.round((c.fim - c.hoje) / DIA_MS) + 1;
 }
 
-module.exports = { CLOSING_DAY, MESES, getBillingMonth, getDiasDecorridos, getDiasRestantes };
+module.exports = { DIAS_ANTES_DO_VENCIMENTO, MESES, getBillingMonth, getDiasDecorridos, getDiasRestantes };
