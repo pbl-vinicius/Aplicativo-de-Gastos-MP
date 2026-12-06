@@ -48,6 +48,13 @@ function extrairCategorias(colunaA) {
   return categorias;
 }
 
+// Ordem alfabética (sem diferenciar acento ou maiúscula), com "Outros" sempre por último.
+// Vale para os botões do Telegram, para o app e para a lista suspensa da planilha.
+function ordenarCategorias(nomes) {
+  const ehOutros = n => String(n).trim().toLowerCase() === 'outros';
+  return [...nomes].sort((x, y) => (ehOutros(x) - ehOutros(y)) || String(x).localeCompare(String(y), 'pt-BR', { sensitivity: 'base' }));
+}
+
 let categoriasCache = null;
 let categoriasCacheTime = 0;
 const CATEGORIAS_TTL = 60 * 1000;
@@ -62,7 +69,7 @@ async function getCategorias({ forcar = false } = {}) {
     range: 'Dashboard!A1:A300',
   });
   const colunaA = (res.data.values || []).map(linha => linha[0]);
-  categoriasCache = extrairCategorias(colunaA);
+  categoriasCache = ordenarCategorias(extrairCategorias(colunaA));
   categoriasCacheTime = Date.now();
   return categoriasCache;
 }
@@ -552,7 +559,7 @@ async function criarCategoria(nomeBruto) {
   }
 
   const nomes = categorias.map(c => c.nome);
-  const listaNova = [...nomes.slice(0, -1), nome, modelo.nome];
+  const listaNova = ordenarCategorias([...nomes, nome]);
   await sheets.spreadsheets.batchUpdate({
     spreadsheetId: SPREADSHEET_ID,
     requestBody: {
@@ -569,7 +576,7 @@ async function criarCategoria(nomeBruto) {
 }
 
 module.exports = {
-  extrairCategorias, getCategorias,
+  extrairCategorias, ordenarCategorias, getCategorias,
   parseValor, formatarValor, montarTextoGasto,
   proximaLinhaLivre, registrarGasto, definirCategoria, ultimaLinhaAguardando,
   lerGasto, linhaPendente, acharNoExtrato, listarPendentes,

@@ -77,3 +77,11 @@ test('reconhece os títulos das seções do Extrato', () => {
   assert.strictEqual(secaoDoTitulo('⬇  Base para funcionarm, não mexer ⬇'), 'outros');
   assert.strictEqual(secaoDoTitulo('2026-12-01'), null);
 });
+
+test('categorias em ordem alfabética, com Outros por último', () => {
+  const { ordenarCategorias } = require('../services/inbox');
+  assert.deepStrictEqual(
+    ordenarCategorias(['Outros', 'Mercado', 'água', 'Carro', 'Élio', 'bar']),
+    ['água', 'bar', 'Carro', 'Élio', 'Mercado', 'Outros'],
+  );
+});
