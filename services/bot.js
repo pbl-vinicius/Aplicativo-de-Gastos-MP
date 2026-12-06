@@ -163,7 +163,7 @@ async function aoTocarBotao(bot, query) {
 // ─── Apple Pay ────────────────────────────────────────────
 
 // Chamado pelo endpoint do Apple Pay. Cria o gasto e manda os botões no grupo.
-async function registrarCompraApplePay(bot, { valor, estabelecimento, quem }) {
+async function registrarCompraApplePay(bot, { valor, estabelecimento, quem, cartao }) {
   if (!bot || !CHAT_ID) throw new Error('Bot do Telegram não configurado.');
   const texto = montarTextoGasto(valor, estabelecimento);
   const pessoa = String(quem || '').trim() || 'Apple Pay';
@@ -174,7 +174,10 @@ async function registrarCompraApplePay(bot, { valor, estabelecimento, quem }) {
     remetente: pessoa,
     pendingId: `applepay-${Date.now()}`,
   });
-  await pedirCategoria(bot, CHAT_ID, numeroLinha, `💳 Apple Pay (${pessoa}): ${texto}`);
+  // O cartão é opcional e só aparece na mensagem, para saber de onde saiu a compra.
+  const nomeCartao = String(cartao || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  const origem = nomeCartao ? `${pessoa}, ${nomeCartao}` : pessoa;
+  await pedirCategoria(bot, CHAT_ID, numeroLinha, `💳 Apple Pay (${origem}): ${texto}`);
   return { linha: numeroLinha, texto };
 }
 

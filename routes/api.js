@@ -224,14 +224,14 @@ router.post('/telegram/webhook', (req, res) => {
 
 // ─── POST /api/applepay ───────────────────────────────────
 // Chamado pela automação do app Atalhos a cada pagamento com Apple Pay.
-// Corpo: { token, valor, estabelecimento, quem }
+// Corpo: { token, valor, estabelecimento, quem, cartao (opcional) }
 router.post('/applepay', async (req, res) => {
-  const { token, valor, estabelecimento, quem } = req.body || {};
+  const { token, valor, estabelecimento, quem, cartao } = req.body || {};
   if (!botAtivo() || !segredoConfere(token, process.env.APPLEPAY_TOKEN)) {
     return res.status(404).json({ error: 'Não encontrado.' });
   }
   try {
-    const resultado = await registrarCompraApplePay(getBot(), { valor, estabelecimento, quem });
+    const resultado = await registrarCompraApplePay(getBot(), { valor, estabelecimento, quem, cartao });
     res.json({ ok: true, ...resultado });
   } catch (err) {
     console.error('/api/applepay error:', err.message);

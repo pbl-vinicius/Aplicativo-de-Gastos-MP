@@ -258,3 +258,9 @@ test('categoria tardia acha o gasto no Extrato, com parcelas, e poupa o resto', 
     [{ linha: 3, coluna: 6 }, { linha: 3, coluna: 17 }],
   );
 });
+
+test('Apple Pay mostra o cartão quando ele vem no pedido', async () => {
+  const b = botFalso();
+  await bot.registrarCompraApplePay(b, { valor: '12,5', estabelecimento: 'Padaria', quem: 'Pablo', cartao: 'Latam Pass Itau Visa Infinite' });
+  assert.match(b.enviados[0].text, /Apple Pay \(Pablo, Latam Pass Itau Visa Infinite\): 12,50 Padaria/);
+});
