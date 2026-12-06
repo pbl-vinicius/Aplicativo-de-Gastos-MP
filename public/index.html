@@ -46,22 +46,25 @@ button { cursor: pointer; }
 svg { display: block; }
 .app { display: flex; flex-direction: column; height: 100dvh; max-width: 430px; margin: 0 auto; position: relative; }
 .num { font-variant-numeric: tabular-nums; }
-.eyebrow, .hero-lbl, .trio-l, .axis, .bars-x span, .card-s, .hdr-sub { font-family: var(--mono); font-size: 10.5px; font-weight: 500; letter-spacing: 0.09em; text-transform: uppercase; color: var(--t3); }
+.eyebrow, .hero-lbl, .trio-l, .axis, .bars-x span, .card-s { font-family: var(--mono); font-size: 10.5px; font-weight: 500; letter-spacing: 0.09em; text-transform: uppercase; color: var(--t3); }
 
-/* Cabeçalho */
-.hdr { flex-shrink: 0; display: flex; align-items: center; gap: 14px; padding: calc(env(safe-area-inset-top, 0px) + 18px) 24px 14px; }
-.hdr-logo { width: 26px; height: 28px; flex-shrink: 0; opacity: 0.92; }
+/* Cabeçalho: barra fina (logo, mês da fatura, foto) e o título grande embaixo */
+.hdr { flex-shrink: 0; padding: calc(env(safe-area-inset-top, 0px) + 14px) 24px 0; }
+.hdr-bar { display: flex; align-items: center; gap: 12px; height: 40px; }
+.hdr-logo { width: 26px; height: 28px; flex-shrink: 0; margin-right: auto; }
 html[data-theme="light"] .hdr-logo { filter: invert(1); }
-.hdr-txt { flex: 1; min-width: 0; }
-.hdr-title { font-size: 30px; font-weight: 500; letter-spacing: -1.3px; line-height: 1; }
-.hdr-sub { margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card-s { white-space: nowrap; flex-shrink: 0; }
-.card-t { min-width: 0; }
+.hdr-chip { font-size: 13px; font-weight: 500; color: var(--t2); border: 1px solid var(--line2); border-radius: 999px; padding: 7px 13px; white-space: nowrap; }
+.hdr-chip:empty { display: none; }
+.hdr-chip b { color: var(--t1); font-weight: 500; }
 .hdr-foto { height: 34px; width: auto; flex-shrink: 0; }
-.hdr.sub { gap: 8px; }
+.hdr-title { font-size: 40px; font-weight: 500; letter-spacing: -1.9px; line-height: 1; margin: 26px 0 10px; }
+.hdr.sub { display: flex; align-items: center; gap: 8px; padding-bottom: 12px; }
+.hdr-txt { flex: 1; min-width: 0; }
 .back-btn { display: flex; align-items: center; gap: 8px; background: none; border: 1px solid var(--line2); border-radius: 999px; padding: 9px 16px 9px 12px; font-size: 13.5px; font-weight: 500; }
 .back-btn svg, .chev svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.hdr.sub .hdr-title { font-size: 19px; letter-spacing: -0.5px; text-align: center; padding-right: 92px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hdr.sub .hdr-title { font-size: 19px; letter-spacing: -0.5px; margin: 0; text-align: center; padding-right: 92px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-s { white-space: nowrap; flex-shrink: 0; }
+.card-t { min-width: 0; }
 
 /* Conteúdo */
 .content { flex: 1; min-height: 0; position: relative; }
@@ -79,7 +82,7 @@ html[data-theme="light"] .hdr-logo { filter: invert(1); }
 .link { background: none; border: none; color: var(--t2); font-size: 13px; font-weight: 500; padding: 4px 0; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line2); }
 
 /* Herói: número grande direto no fundo */
-.hero { padding: 26px 4px 30px; }
+.hero { padding: 18px 4px 30px; }
 .hero-val { font-size: 66px; font-weight: 400; letter-spacing: -3.6px; line-height: 0.98; margin-top: 14px; white-space: nowrap; }
 .hero-val small { font-size: 30px; letter-spacing: -1.2px; color: var(--t3); }
 .hero-val .cur { font-size: 17px; font-weight: 500; letter-spacing: 0; color: var(--t2); margin-right: 8px; vertical-align: 0.55em; }
@@ -253,12 +256,12 @@ html[data-theme="light"] .seg { background: var(--bg); }
 <div class="app">
 
   <header class="hdr" id="main-hdr">
-    <img class="hdr-logo" src="/icons/Logo.svg" alt=""/>
-    <div class="hdr-txt">
-      <div class="hdr-title" id="main-title">Início</div>
-      <div class="hdr-sub" id="main-sub">&nbsp;</div>
+    <div class="hdr-bar">
+      <img class="hdr-logo" src="/icons/Logo.svg" alt="Dindin"/>
+      <span class="hdr-chip" id="main-sub"></span>
+      <img class="hdr-foto" src="/icons/Icon Fotos.svg" alt="Pablo e Mariana"/>
     </div>
-    <img class="hdr-foto" src="/icons/Icon Fotos.svg" alt="Pablo e Mariana"/>
+    <h1 class="hdr-title" id="main-title">Início</h1>
   </header>
   <header class="hdr sub" id="sub-hdr" style="display:none">
     <button class="back-btn" onclick="goBack()"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M9 2L4 7l5 5"/></svg> Voltar</button>
@@ -480,7 +483,7 @@ function openSub(id, title) {
   mostrar(id);
   $('sub-title').textContent = title;
   $('main-hdr').style.display = 'none';
-  $('sub-hdr').style.display = '';
+  $('sub-hdr').style.display = 'flex';
   $('fab').style.display = 'none';
   if (id === 'investimentos') comDados(renderInvestimentos, 'inv-body');
   if (id === 'categorias') carregarCategorias();
@@ -519,7 +522,7 @@ function carregar() {
   const mapa = { home: [renderHome, 'home-body'], gastos: [renderGastos, 'gastos-body'], metas: [renderMetas, 'metas-body'] };
   const [render, alvo] = mapa[currentMain] || mapa.home;
   comDados(() => {
-    $('main-sub').textContent = `Fatura de ${NOMES_MES[dashData.mes] || dashData.mes} · ${dashData.diasRestantes} dias`;
+    $('main-sub').innerHTML = `Fatura de <b>${esc(NOMES_MES[dashData.mes] || dashData.mes)}</b> · ${dashData.diasRestantes} dias`;
     render();
   }, alvo);
 }
