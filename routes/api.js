@@ -7,7 +7,9 @@ const express = require('express');
 const router = express.Router();
 const { getContextoCompleto, getDashboard } = require('../services/sheets');
 const { chat, clearHistory } = require('../services/claude');
-const { enviarAlertaImediato, testarBot } = require('../services/telegram');
+const crypto = require('crypto');
+const { enviarAlertaImediato, testarBot, processarAtualizacao, getBot } = require('../services/telegram');
+const { botAtivo, registrarCompraApplePay } = require('../services/bot');
 const { getMetas, setMeta, deleteMeta } = require('../services/metas');
 
 const { MESES, getBillingMonth, getDiasDecorridos, getDiasRestantes } = require('../services/ciclo');
@@ -195,6 +197,44 @@ router.post('/telegram/test', async (req, res) => {
     res.json({ ok: true, message: 'Mensagem enviada no grupo!' });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Compara segredos sem vazar o tamanho nem o ponto em que diferem.
+function segredoConfere(recebido, esperado) {
+  if (!esperado || typeof recebido !== 'string') return false;
+  const a = crypto.createHash('sha256').update(recebido).digest();
+  const b = crypto.createHash('sha256').update(esperado).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+// ─── POST /api/telegram/webhook ───────────────────────────
+// Recebe as mensagens e os toques nos botões do Telegram.
+// O Telegram manda o segredo no cabeçalho X-Telegram-Bot-Api-Secret-Token.
+router.post('/telegram/webhook', (req, res) => {
+  const recebido = req.get('X-Telegram-Bot-Api-Secret-Token');
+  if (!botAtivo() || !segredoConfere(recebido, process.env.TELEGRAM_WEBHOOK_SECRET)) {
+    return res.status(404).json({ error: 'Não encontrado.' });
+  }
+  // Responde na hora: o Telegram reenvia a atualização se demorar, o que duplicaria gastos.
+  res.json({ ok: true });
+  processarAtualizacao(req.body);
+});
+
+// ─── POST /api/applepay ───────────────────────────────────
+// Chamado pela automação do app Atalhos a cada pagamento com Apple Pay.
+// Corpo: { token, valor, estabelecimento, quem }
+router.post('/applepay', async (req, res) => {
+  const { token, valor, estabelecimento, quem } = req.body || {};
+  if (!botAtivo() || !segredoConfere(token, process.env.APPLEPAY_TOKEN)) {
+    return res.status(404).json({ error: 'Não encontrado.' });
+  }
+  try {
+    const resultado = await registrarCompraApplePay(getBot(), { valor, estabelecimento, quem });
+    res.json({ ok: true, ...resultado });
+  } catch (err) {
+    console.error('/api/applepay error:', err.message);
+    res.status(400).json({ error: err.message });
   }
 });
 

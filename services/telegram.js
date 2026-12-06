@@ -8,6 +8,7 @@ const cron = require('node-cron');
 const { getContextoCompleto } = require('./sheets');
 const { gerarInsightDiario, verificarAlertas } = require('./claude');
 const { getBillingMonth, getDiasDecorridos } = require('./ciclo');
+const { botAtivo, registrarHandlers } = require('./bot');
 
 let bot = null;
 const CHAT_ID = process.env.TELEGRAM_GROUP_CHAT_ID;
@@ -25,6 +26,44 @@ function initBot() {
   console.log('✅ Bot do Telegram iniciado');
 
   agendarAlertas();
+  ativarEntradaDeGastos();
+}
+
+/**
+ * Liga a entrada de gastos pelo Telegram (mensagens e botões de categoria).
+ * Só acontece com BOT_NO_APP=true, porque um bot só pode ter um webhook: ao ligar aqui,
+ * o Telegram para de avisar o cenário do Make. Para voltar ao Make, tire a variável e
+ * salve de novo o webhook no cenário.
+ */
+function ativarEntradaDeGastos() {
+  if (!botAtivo()) {
+    console.log('ℹ️  Entrada de gastos pelo app desligada (BOT_NO_APP != true).');
+    return;
+  }
+  const base = String(process.env.PUBLIC_URL || '').replace(/\/+$/, '');
+  const segredo = process.env.TELEGRAM_WEBHOOK_SECRET;
+  if (!base || !segredo) {
+    console.log('⚠️  BOT_NO_APP=true, mas faltam PUBLIC_URL ou TELEGRAM_WEBHOOK_SECRET. Entrada de gastos desligada.');
+    return;
+  }
+  registrarHandlers(bot);
+  bot.setWebHook(`${base}/api/telegram/webhook`, {
+    secret_token: segredo,
+    allowed_updates: ['message', 'callback_query'],
+  })
+    .then(() => console.log('✅ Entrada de gastos pelo Telegram ligada (webhook no app).'))
+    .catch(err => console.error('Erro ao registrar webhook do Telegram:', err.message));
+}
+
+/**
+ * Entrega ao bot uma atualização recebida pelo webhook.
+ */
+function processarAtualizacao(update) {
+  if (bot && botAtivo()) bot.processUpdate(update);
+}
+
+function getBot() {
+  return bot;
 }
 
 /**
@@ -135,4 +174,4 @@ function fmt(n) {
   return Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-module.exports = { initBot, enviarMensagem, enviarAlertaImediato, testarBot };
+module.exports = { initBot, enviarMensagem, enviarAlertaImediato, testarBot, processarAtualizacao, getBot };
