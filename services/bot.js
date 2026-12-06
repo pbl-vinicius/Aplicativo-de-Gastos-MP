@@ -16,6 +16,7 @@
 
 const {
   getCategorias, montarTextoGasto, registrarGasto, definirCategoria, ultimaLinhaAguardando,
+  criarCategoria,
 } = require('./inbox');
 
 const CHAT_ID = process.env.TELEGRAM_GROUP_CHAT_ID;
@@ -51,6 +52,24 @@ function lerCallback(data) {
   return { linha, indice };
 }
 
+// Reconhece o pedido de categoria nova. Devolve { nome } (nome pode vir vazio) ou null.
+function lerNovaCategoria(texto) {
+  const m = /^\/?nova[\s_]?categoria(?:@\w+)?(?:\s*:)?(?:\s+(.*))?$/i.exec(String(texto || '').trim());
+  return m ? { nome: (m[1] || '').trim() } : null;
+}
+
+// Nome escrito no botão que foi tocado. Vale mais que o índice: se uma categoria for
+// criada depois que a mensagem foi enviada, os índices mudam, mas o texto do botão não.
+function nomeDoBotao(msg, data) {
+  const teclado = (msg && msg.reply_markup && msg.reply_markup.inline_keyboard) || [];
+  for (const linha of teclado) {
+    for (const botao of linha) {
+      if (botao.callback_data === data) return botao.text;
+    }
+  }
+  return null;
+}
+
 async function pedirCategoria(bot, chatId, numeroLinha, cabecalho, opcoes = {}) {
   const categorias = await getCategorias();
   return bot.sendMessage(chatId, `${cabecalho}\nQual a categoria?`, {
@@ -64,7 +83,20 @@ async function pedirCategoria(bot, chatId, numeroLinha, cabecalho, opcoes = {}) 
 async function aoReceberMensagem(bot, msg) {
   if (!msg || !msg.text || !doGrupo(msg.chat && msg.chat.id)) return;
   const texto = msg.text.trim();
-  if (!texto || texto.startsWith('/')) return;
+  if (!texto) return;
+
+  // "nova categoria Pets" ou "/novacategoria Pets" cria a categoria na planilha.
+  const pedido = lerNovaCategoria(texto);
+  if (pedido) {
+    const resultado = pedido.nome
+      ? await criarCategoria(pedido.nome)
+      : { ok: false, erro: 'Faltou o nome. Exemplo: nova categoria Pets' };
+    await bot.sendMessage(msg.chat.id, resultado.ok
+      ? `✅ Categoria "${resultado.nome}" criada. Ela já aparece nos botões dos próximos gastos.`
+      : `⚠️ ${resultado.erro}`, { reply_to_message_id: msg.message_id });
+    return;
+  }
+  if (texto.startsWith('/')) return;
 
   // Mesma regra que o cenário do Make usava: com vírgula é um gasto.
   if (texto.includes(',')) {
@@ -107,7 +139,8 @@ async function aoTocarBotao(bot, query) {
   }
 
   const categorias = await getCategorias();
-  const categoria = categorias[dados.indice];
+  const noBotao = nomeDoBotao(msg, query.data);
+  const categoria = noBotao ? categorias.find(c => c === noBotao) : categorias[dados.indice];
   if (!categoria) {
     await bot.answerCallbackQuery(query.id, { text: 'Categoria não encontrada. Tente de novo.' });
     return;
@@ -155,6 +188,6 @@ function registrarHandlers(bot) {
 }
 
 module.exports = {
-  botAtivo, montarTeclado, lerCallback,
+  botAtivo, montarTeclado, lerCallback, lerNovaCategoria, nomeDoBotao,
   aoReceberMensagem, aoTocarBotao, registrarCompraApplePay, registrarHandlers,
 };

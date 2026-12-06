@@ -18,6 +18,8 @@ inbox.definirCategoria = async (n, categoria) => {
   l.status = 'new'; l.categoria = categoria;
   return { ok: true, texto: l.texto, categoria };
 };
+const criadas = [];
+inbox.criarCategoria = async nome => { criadas.push(nome); return nome === 'Mercado' ? { ok: false, erro: 'A categoria "Mercado" já existe.' } : { ok: true, nome }; };
 inbox.ultimaLinhaAguardando = async chatId => {
   const pend = [...linhas].filter(([, l]) => l.status === 'awaiting_category' && String(l.chatId) === String(chatId));
   return pend.length ? pend[pend.length - 1][0] : null;
@@ -110,4 +112,95 @@ test('gasto novo vai para a linha abaixo da última preenchida, mesmo com buraco
   assert.strictEqual(inboxReal.proximaLinhaLivre([['received_at'], ['a'], [], ['b']]), 5);
   assert.strictEqual(inboxReal.proximaLinhaLivre([['received_at']]), 2);
   assert.strictEqual(inboxReal.proximaLinhaLivre([]), 2);
+});
+
+// ─── Nova categoria ───────────────────────────────────────
+
+test('pedido de categoria nova é reconhecido nas formas usuais', () => {
+  assert.deepStrictEqual(bot.lerNovaCategoria('nova categoria Pets'), { nome: 'Pets' });
+  assert.deepStrictEqual(bot.lerNovaCategoria('Nova Categoria: Ajuda pais'), { nome: 'Ajuda pais' });
+  assert.deepStrictEqual(bot.lerNovaCategoria('/novacategoria@mpfinance_pablo_bot Pets'), { nome: 'Pets' });
+  assert.deepStrictEqual(bot.lerNovaCategoria('nova categoria'), { nome: '' });
+  assert.strictEqual(bot.lerNovaCategoria('24,55 nova categoria'), null);
+  assert.strictEqual(bot.lerNovaCategoria('Mercado'), null);
+});
+
+test('mensagem "nova categoria" cria a categoria e não vira gasto', async () => {
+  const b = botFalso();
+  const antes = linhas.size;
+  await bot.aoReceberMensagem(b, msg('nova categoria Pets', 70));
+  await bot.aoReceberMensagem(b, msg('nova categoria Mercado', 71));
+  await bot.aoReceberMensagem(b, msg('nova categoria', 72));
+  assert.deepStrictEqual(criadas, ['Pets', 'Mercado']);
+  assert.strictEqual(linhas.size, antes);
+  assert.match(b.enviados[0].text, /Categoria "Pets" criada/);
+  assert.match(b.enviados[1].text, /já existe/);
+  assert.match(b.enviados[2].text, /Faltou o nome/);
+});
+
+test('botão antigo vale pelo texto, mesmo se a lista mudou de ordem', async () => {
+  const b = botFalso();
+  await bot.aoReceberMensagem(b, msg('9,90 pão', 80));
+  const linha = [...linhas.keys()].pop();
+  // A mensagem foi enviada quando "Comida fora" era o índice 1; hoje o índice 1 é "Mercado".
+  const teclado = { inline_keyboard: [[{ text: 'Comida fora', callback_data: `c|${linha}|1` }]] };
+  await bot.aoTocarBotao(b, { id: 'q9', data: `c|${linha}|1`, message: { message_id: 90, chat: { id: -100 }, reply_markup: teclado } });
+  assert.strictEqual(linhas.get(linha).categoria, 'Comida fora');
+});
+
+test('nome de categoria é validado', () => {
+  const v = inbox.validarNomeCategoria;
+  assert.deepStrictEqual(v('  Pets  e  bichos ', ['Mercado']), { nome: 'Pets e bichos' });
+  assert.ok(v('mercado', ['Mercado']).erro.includes('já existe'));
+  assert.ok(v('', []).erro);
+  assert.ok(v('=SOMA(A1)', []).erro);
+  assert.ok(v('Com "aspas"', []).erro);
+  assert.ok(v('x'.repeat(31), []).erro);
+});
+
+test('categorias são localizadas com a linha, entre Provisionado e Investimentos', () => {
+  const colA = ['', 'Receita', 'Investimentos', 'Provisionado', '', 'Moradia', '', 'Outros', '', '', 'Investimentos', 'ETF'];
+  assert.deepStrictEqual(inbox.localizarCategorias(colA), [{ nome: 'Moradia', linha: 6 }, { nome: 'Outros', linha: 8 }]);
+});
+
+test('fórmulas da categoria nova usam o nome novo e a coluna inteira', () => {
+  const modelo = [
+    ['', '', '=SUMIF(Extrato!AY13:AY1056;"Outros";Extrato!AW13:AW1056)', '=SUMIF(\n Extrato!BJ3:BJ900 ; "Outros" ; Extrato!BH3:BH900)', 12],
+    ['', '', '=F56/F13', '=G56/G13'],
+  ];
+  assert.deepStrictEqual(inbox.montarFormulasCategoria('Pets', 'Outros', modelo), [
+    ['', '', '=SUMIF(Extrato!AY3:AY;"Pets";Extrato!AW3:AW)', '=SUMIF(Extrato!BJ3:BJ;"Pets";Extrato!BH3:BH)', ''],
+    ['', '', '=F56/F13', '=G56/G13'],
+  ]);
+});
+
+test('faixas e pedidos do batchUpdate', () => {
+  assert.deepStrictEqual(inbox.agruparFaixas([5, 3, 4, 9]), [[3, 5], [9, 9]]);
+  const pedidos = inbox.montarPedidosNovaCategoria({
+    nome: 'Pets',
+    dashboard: { sheetId: 0, colunas: 26 },
+    extrato: { sheetId: 7 },
+    modelo: { nome: 'Outros', linha: 56 },
+    altura: 2,
+    formulas: [['', '=SUMIF(Extrato!AY3:AY;"Pets";Extrato!AW3:AW)'], ['', '=C56/C13']],
+    listaNova: ['Moradia', 'Pets', 'Outros'],
+    validacoes: [{ coluna: 50, faixas: [[3, 400]] }, { coluna: 127, faixas: [[3, 10], [20, 21]] }],
+  });
+  assert.deepStrictEqual(pedidos[0].insertDimension.range, { sheetId: 0, dimension: 'ROWS', startIndex: 55, endIndex: 57 });
+  assert.strictEqual(pedidos[1].copyPaste.source.startRowIndex, 57);
+  assert.strictEqual(pedidos[1].copyPaste.destination.startRowIndex, 55);
+  assert.strictEqual(pedidos[2].updateCells.rows[0].values[0].userEnteredValue.stringValue, 'Pets');
+  assert.deepStrictEqual(pedidos[2].updateCells.rows[1].values[2], { userEnteredValue: { formulaValue: '=C56/C13' } });
+  assert.ok(pedidos[3].mergeCells);
+  const listas = pedidos.filter(p => p.setDataValidation);
+  assert.strictEqual(listas.length, 3);
+  assert.deepStrictEqual(listas[2].setDataValidation.range, { sheetId: 7, startRowIndex: 19, endRowIndex: 21, startColumnIndex: 127, endColumnIndex: 128 });
+  assert.deepStrictEqual(listas[0].setDataValidation.rule.condition.values.map(v => v.userEnteredValue), ['Moradia', 'Pets', 'Outros']);
+});
+
+test('blocos do Dashboard são achados pelos rótulos', () => {
+  const { localizarBlocos, linhasDeCategorias } = require('../services/sheets');
+  const rows = [[''], ['Receita'], ['Objetivos'], ['Investimentos'], ['Provisionado'], [], ['Moradia', '1'], [], ['Pets', '2'], [], [], ['Investimentos'], ['ETF'], [], ['Objetivos']];
+  assert.deepStrictEqual(localizarBlocos(rows), { provisionado: 4, investimentos: 11, objetivos: 14 });
+  assert.deepStrictEqual(linhasDeCategorias(rows).map(r => r[0]), ['Moradia', 'Pets']);
 });
