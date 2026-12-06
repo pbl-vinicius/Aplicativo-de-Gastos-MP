@@ -954,13 +954,13 @@ function itensDeLimite() {
 
 // Uma frase que diz onde o mês vai parar e o que dá para fazer.
 function fraseDaMeta(d, c, meta) {
-  const dias = Math.max(1, d.diasRestantes || 1);
+  const dias = Math.max(1, c.totalDias - c.hoje);
   const maximo = (d.receita || 0) - (d.totalGasto || 0); // o que sobra se não gastar mais nada
   if (meta <= 0) return c.sobraProjetada >= 0
     ? `Sem meta neste mês. No ritmo atual sobram ${brl0(c.sobraProjetada)}.`
     : `Sem meta neste mês. No ritmo atual o gasto passa da receita em ${brl0(-c.sobraProjetada)}.`;
   if (c.sobraProjetada >= meta) return `No ritmo atual vocês batem a meta de ${brl0(meta)} com ${brl0(c.sobraProjetada - meta)} de folga.`;
-  if (maximo >= meta) return `No ritmo atual faltam ${brl0(meta - c.sobraProjetada)} para a meta de ${brl0(meta)}. Dá para bater gastando até ${brl0((maximo - meta) / dias)} por dia nos ${dias} dias que faltam.`;
+  if (maximo >= meta) return `No ritmo atual faltam ${brl0(meta - c.sobraProjetada)} para a meta de ${brl0(meta)}. Dá para bater gastando até ${brl0((maximo - meta) / dias)} por dia nos ${dias} dias depois de hoje.`;
   if (maximo > 0) return `A meta de ${brl0(meta)} já não fecha neste mês: mesmo sem gastar mais nada, sobram ${brl0(maximo)}. Cada real gasto daqui para frente sai dessa sobra.`;
   return `O gasto lançado já passou da receita em ${brl0(-maximo)}. Não há sobra para a meta neste mês.`;
 }
@@ -989,7 +989,7 @@ function renderMetas() {
     <section class="card">
       <div class="card-h"><div class="card-t">Projeção</div><div class="card-s">até ${dm(c.fim)}</div></div>
       <div class="row"><div class="row-main"><div class="row-t">Gasto até agora</div><div class="row-s aviso-s">${(d.provisoes || {}).descontadoNaPlanilha > 0 ? 'fixos, parcelas e o dia a dia, já sem contar duas vezes ' + brl0(d.provisoes.descontadoNaPlanilha) + ' de provisões usadas' : 'fixos, parcelas, provisões e o dia a dia'}</div></div><div class="row-v num">${brl0(d.totalGasto)}</div></div>
-      <div class="row"><div class="row-main"><div class="row-t">Previsão de gasto no mês</div><div class="row-s aviso-s">mais ${brl0(c.ritmoDia)} por dia nos ${Math.max(0, c.totalDias - c.hoje)} dias que faltam${c.pontuais > 0 ? ', sem repetir as compras grandes' : ''}</div></div><div class="row-v num">${brl0(c.gastoProjetado)}</div></div>
+      <div class="row"><div class="row-main"><div class="row-t">Previsão de gasto no mês</div><div class="row-s aviso-s">mais ${brl0(c.ritmoDia)} por dia nos ${Math.max(0, c.totalDias - c.hoje)} dias depois de hoje${c.pontuais > 0 ? ', sem repetir as compras grandes' : ''}</div></div><div class="row-v num">${brl0(c.gastoProjetado)}</div></div>
       <div class="row"><div class="row-main"><div class="row-t">${c.sobraProjetada >= 0 ? 'Sobra prevista' : 'Falta prevista'}</div><div class="row-s aviso-s">receita de ${brl0(d.receita)} menos a previsão</div></div><div class="row-v num">${brl0(Math.abs(c.sobraProjetada))}</div></div>
       <p class="veredito">${fraseDaMeta(d, c, meta)}</p>
     </section>
