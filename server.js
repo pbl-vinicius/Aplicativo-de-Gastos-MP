@@ -15,7 +15,12 @@ const PORT = process.env.PORT || 3000;
 // ─── Middlewares ─────────────────────────────────────────
 app.use(cors());
 app.use(express.json());
-app.use(express.static(path.join(__dirname, 'public')));
+// A página sempre confere se há versão nova (fontes e ícones seguem em cache).
+app.use(express.static(path.join(__dirname, 'public'), {
+  setHeaders(res, arquivo) {
+    if (arquivo.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
+  },
+}));
 
 // ─── Rotas da API ────────────────────────────────────────
 const apiRouter = require('./routes/api');
