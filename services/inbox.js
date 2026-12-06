@@ -98,6 +98,17 @@ function montarTextoGasto(valor, descricao) {
 
 // ─── Inbox Bot ────────────────────────────────────────────
 
+let filaDeGravacao = Promise.resolve();
+
+// Linha logo abaixo da última preenchida na coluna A (a API não devolve as vazias do fim).
+function proximaLinhaLivre(colunaA) {
+  let ultima = 1; // linha 1 é o cabeçalho
+  colunaA.forEach((l, i) => {
+    if (l && String(l[0] == null ? '' : l[0]).trim()) ultima = i + 1;
+  });
+  return ultima + 1;
+}
+
 // Cria a linha do gasto aguardando categoria. Retorna o número da linha criada.
 async function registrarGasto({ texto, chatId, chatTitle, remetente, messageId, pendingId, data }) {
   const sheets = getSheets();
@@ -113,17 +124,27 @@ async function registrarGasto({ texto, chatId, chatTitle, remetente, messageId, 
   linha[12] = TIPO_PADRAO;
   linha[14] = pendingId || '';
 
-  const res = await sheets.spreadsheets.values.append({
-    spreadsheetId: SPREADSHEET_ID,
-    range: `'${INBOX}'!A:O`,
-    valueInputOption: 'RAW',
-    insertDataOption: 'INSERT_ROWS',
-    requestBody: { values: [linha] },
-  });
-  const range = res.data.updates && res.data.updates.updatedRange;
-  const match = /![A-Z]+(\d+)/.exec(range || '');
-  if (!match) throw new Error('Não consegui descobrir a linha criada na Inbox Bot.');
-  return Number(match[1]);
+  // Não usamos "append": a aba tem uma linha vazia no meio e o Google passa a tratar
+  // outro trecho como a tabela, gravando a linha deslocada para a coluna M.
+  // Achamos a última linha preenchida da coluna A e gravamos logo abaixo, sempre em A:O.
+  // A fila garante que dois gastos chegando juntos não peguem a mesma linha.
+  const gravar = async () => {
+    const colA = await sheets.spreadsheets.values.get({
+      spreadsheetId: SPREADSHEET_ID,
+      range: `'${INBOX}'!A:A`,
+    });
+    const numeroLinha = proximaLinhaLivre(colA.data.values || []);
+    await sheets.spreadsheets.values.update({
+      spreadsheetId: SPREADSHEET_ID,
+      range: `'${INBOX}'!A${numeroLinha}:O${numeroLinha}`,
+      valueInputOption: 'RAW',
+      requestBody: { values: [linha] },
+    });
+    return numeroLinha;
+  };
+  const resultado = filaDeGravacao.then(gravar, gravar);
+  filaDeGravacao = resultado.catch(() => {});
+  return resultado;
 }
 
 // Grava a categoria e libera a linha para o Apps Script lançar no Extrato.
@@ -176,5 +197,5 @@ async function ultimaLinhaAguardando(chatId) {
 module.exports = {
   extrairCategorias, getCategorias,
   parseValor, formatarValor, montarTextoGasto,
-  registrarGasto, definirCategoria, ultimaLinhaAguardando,
+  proximaLinhaLivre, registrarGasto, definirCategoria, ultimaLinhaAguardando,
 };

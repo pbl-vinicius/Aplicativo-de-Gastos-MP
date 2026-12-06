@@ -104,3 +104,10 @@ test('Apple Pay cria o gasto no formato do script e pede a categoria', async () 
   assert.match(b.enviados[0].text, /Apple Pay \(Mariana\): 1042,90 Pão 1/);
   await assert.rejects(bot.registrarCompraApplePay(b, { valor: 'abc', estabelecimento: 'x' }));
 });
+
+test('gasto novo vai para a linha abaixo da última preenchida, mesmo com buraco no meio', () => {
+  const inboxReal = require('../services/inbox');
+  assert.strictEqual(inboxReal.proximaLinhaLivre([['received_at'], ['a'], [], ['b']]), 5);
+  assert.strictEqual(inboxReal.proximaLinhaLivre([['received_at']]), 2);
+  assert.strictEqual(inboxReal.proximaLinhaLivre([]), 2);
+});
