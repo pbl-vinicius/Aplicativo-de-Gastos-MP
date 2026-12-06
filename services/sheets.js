@@ -52,28 +52,56 @@ async function getDashboard() {
 }
 
 /**
- * Retorna as despesas por categoria (linhas 20–57, col A = nome, col do mês = valor)
+ * Acha os blocos do Dashboard pelos rótulos da coluna A, e não por linha fixa.
+ * Assim, criar uma categoria (que insere linhas no meio da aba) não desloca nada.
+ * Ordem na aba: "Provisionado" (categorias) > "Investimentos" > "Objetivos".
+ * Os mesmos nomes também aparecem no resumo do topo, por isso a busca é em sequência.
+ * Se algum rótulo sumir, cai nas posições antigas.
+ */
+function localizarBlocos(rows) {
+  const nomes = rows.map(r => String((r && r[0]) || '').trim().toLowerCase());
+  const achar = (rotulo, desde, padrao) => {
+    const i = nomes.indexOf(rotulo, desde);
+    return i === -1 ? padrao : i;
+  };
+  const provisionado  = achar('provisionado', 0, 17);
+  const investimentos = achar('investimentos', provisionado + 1, 58);
+  const objetivos     = achar('objetivos', investimentos + 1, 67);
+  return { provisionado, investimentos, objetivos };
+}
+
+async function lerDashboardInteiro() {
+  return readRange('Dashboard!A1:M200');
+}
+
+function linhasDeCategorias(rows) {
+  const { provisionado, investimentos } = localizarBlocos(rows);
+  return rows.slice(provisionado + 1, investimentos).filter(r => r && String(r[0] || '').trim());
+}
+
+/**
+ * Retorna as despesas por categoria (col A = nome, col do mês = valor)
  */
 async function getCategorias(mesAtual = 'Mai') {
   const meses = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
   const colIdx = meses.indexOf(mesAtual) + 1; // col 0 = label, col 1 = Jan, col 5 = Mai, etc.
-  const rows = await readRange('Dashboard!A20:M57');
+  const rows = linhasDeCategorias(await lerDashboardInteiro());
   const categorias = {};
   rows.forEach(row => {
-    const nome = row[0];
-    if (!nome) return;
-    categorias[nome] = parseBRL(row[colIdx] || '0');
+    categorias[String(row[0]).trim()] = parseBRL(row[colIdx] || '0');
   });
   return categorias;
 }
 
 /**
- * Retorna os investimentos do mês (linhas 59–64)
+ * Retorna os investimentos do mês (6 linhas a partir do título "Investimentos")
  */
 async function getInvestimentos(mesAtual = 'Mai') {
   const meses = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
   const colIdx = meses.indexOf(mesAtual) + 1;
-  const rows = await readRange('Dashboard!A59:M64');
+  const tudo = await lerDashboardInteiro();
+  const inicio = localizarBlocos(tudo).investimentos;
+  const rows = tudo.slice(inicio, inicio + 6);
 
   const parsePct = val => {
     if (!val) return 0;
@@ -91,12 +119,14 @@ async function getInvestimentos(mesAtual = 'Mai') {
 }
 
 /**
- * Retorna os objetivos (Casa, Carro, Viagem) com valor e % concluída (linhas 68–74)
+ * Retorna os objetivos (Casa, Carro, Viagem) com valor e % concluída (7 linhas a partir do título "Objetivos")
  */
 async function getObjetivos(mesAtual = 'Mai') {
   const meses = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
   const colIdx = meses.indexOf(mesAtual) + 1;
-  const rows = await readRange('Dashboard!A68:M74');
+  const tudo = await lerDashboardInteiro();
+  const inicio = localizarBlocos(tudo).objetivos;
+  const rows = tudo.slice(inicio, inicio + 7);
 
   const parsePct = val => {
     if (!val) return 0;
@@ -116,11 +146,10 @@ async function getObjetivos(mesAtual = 'Mai') {
  */
 async function getCategoriasHistorico() {
   const meses = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-  const rows = await readRange('Dashboard!A20:M57');
+  const rows = linhasDeCategorias(await lerDashboardInteiro());
   const historico = {};
   rows.forEach(row => {
-    const nome = row[0];
-    if (!nome) return;
+    const nome = String(row[0]).trim();
     historico[nome] = {};
     meses.forEach((mes, i) => {
       historico[nome][mes] = parseBRL(row[i + 1] || '0');
@@ -253,4 +282,4 @@ function colIndexToLetter(index) {
   return letter;
 }
 
-module.exports = { getDashboard, getCategorias, getCategoriasHistorico, getInvestimentos, getObjetivos, getExtrato, getContextoCompleto };
+module.exports = { localizarBlocos, linhasDeCategorias, getDashboard, getCategorias, getCategoriasHistorico, getInvestimentos, getObjetivos, getExtrato, getContextoCompleto };
