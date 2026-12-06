@@ -57,7 +57,10 @@ html[data-theme="light"] .hdr-logo { filter: invert(1); }
 .hdr-chip:empty { display: none; }
 .hdr-chip b { color: var(--t1); font-weight: 500; }
 .hdr-foto { height: 34px; width: auto; flex-shrink: 0; }
-.hdr-title { font-size: 40px; font-weight: 500; letter-spacing: -1.9px; line-height: 1; margin: 26px 0 10px; }
+/* O nome da aba já está na barra de baixo; aqui fica só para leitores de tela. */
+#main-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.hdr-title { font-weight: 500; line-height: 1; }
+#main-hdr { padding-bottom: 10px; }
 .hdr.sub { display: flex; align-items: center; gap: 8px; padding-bottom: 12px; }
 .hdr-txt { flex: 1; min-width: 0; }
 .back-btn { display: flex; align-items: center; gap: 8px; background: none; border: 1px solid var(--line2); border-radius: 999px; padding: 9px 16px 9px 12px; font-size: 13.5px; font-weight: 500; }
