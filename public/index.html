@@ -50,13 +50,11 @@ svg { display: block; }
 
 /* Cabeçalho: barra fina (logo, mês da fatura, foto) e o título grande embaixo */
 .hdr { flex-shrink: 0; padding: calc(env(safe-area-inset-top, 0px) + 14px) 24px 0; }
-.hdr-bar { display: flex; align-items: center; gap: 12px; height: 40px; }
-.hdr-logo { width: 26px; height: 28px; flex-shrink: 0; margin-right: auto; }
-html[data-theme="light"] .hdr-logo { filter: invert(1); }
+.hdr-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 40px; }
 .hdr-chip { font-size: 13px; font-weight: 500; color: var(--t2); border: 1px solid var(--line2); border-radius: 999px; padding: 7px 13px; white-space: nowrap; }
 .hdr-chip:empty { display: none; }
 .hdr-chip b { color: var(--t1); font-weight: 500; }
-.hdr-foto { height: 34px; width: auto; flex-shrink: 0; }
+.hdr-foto { height: 34px; width: auto; flex-shrink: 0; margin-left: auto; }
 /* O nome da aba já está na barra de baixo; aqui fica só para leitores de tela. */
 #main-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .hdr-title { font-weight: 500; line-height: 1; }
@@ -260,7 +258,6 @@ html[data-theme="light"] .seg { background: var(--bg); }
 
   <header class="hdr" id="main-hdr">
     <div class="hdr-bar">
-      <img class="hdr-logo" src="/icons/Logo.svg" alt="Dindin"/>
       <span class="hdr-chip" id="main-sub"></span>
       <img class="hdr-foto" src="/icons/Icon Fotos.svg" alt="Pablo e Mariana"/>
     </div>
