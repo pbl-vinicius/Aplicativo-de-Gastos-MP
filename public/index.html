@@ -17,13 +17,13 @@
 @font-face { font-family: 'Geist Mono'; src: url('/fonts/geist-mono.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
 
 /* Temas: escuro é o padrão; claro entra com data-theme="light" no <html>.
-   Cor contida: quase tudo é tinta sobre papel, o verde só aparece em dado e estado. */
+   Gráficos em tons de tinta (--c1 a --c5, do mais forte ao mais fraco); o verde (--purple é a cor de destaque) só no que é tocado e no ritmo. */
 :root {
   --bg: #0a0a0b; --s1: #141415; --s2: #1c1c1e; --s3: #29292c;
   --line: rgba(255,255,255,0.07); --line2: rgba(255,255,255,0.14);
   --t1: #f3f1ec; --t2: rgba(243,241,236,0.62); --t3: rgba(243,241,236,0.36);
-  --green: #5fbf8f; --purple: #8f7ae5; --orange: #d9a13f; --red: #e0645c;
-  --c1: #8f7ae5; --c2: #3fa672; --c3: #4a8fd6; --c4: #d9783f; --c5: #c95a94; --c0: #55555b;
+  --green: #5fbf8f; --purple: #5fbf8f; --orange: #d9a13f; --red: #e0645c;
+  --c1: #f3f1ec; --c2: #b9b7b2; --c3: #8a8985; --c4: #63625f; --c5: #454543; --c0: #2c2c2e;
   --glass: rgba(24,24,26,0.78);
   --shadow: 0 12px 40px rgba(0,0,0,0.5);
   --nav-h: 60px; --nav-bottom: max(14px, env(safe-area-inset-bottom, 14px));
@@ -34,8 +34,8 @@ html[data-theme="light"] {
   --bg: #f1eee8; --s1: #fbfaf7; --s2: #f1eee8; --s3: #e4e0d8;
   --line: rgba(20,20,19,0.08); --line2: rgba(20,20,19,0.16);
   --t1: #141413; --t2: rgba(20,20,19,0.64); --t3: rgba(20,20,19,0.42);
-  --green: #1f7a52; --purple: #6a4fd0; --orange: #a86a12; --red: #c0392f;
-  --c1: #6a4fd0; --c2: #23875a; --c3: #2f74c0; --c4: #c2591c; --c5: #b83a7c; --c0: #b3aea4;
+  --green: #1f7a52; --purple: #1f7a52; --orange: #a86a12; --red: #c0392f;
+  --c1: #141413; --c2: #4a4944; --c3: #7b7971; --c4: #a5a299; --c5: #c6c2b8; --c0: #dedad1;
   --glass: rgba(251,250,247,0.82);
   --shadow: 0 10px 34px rgba(40,34,20,0.12);
 }
@@ -148,8 +148,8 @@ html[data-theme="light"] .busca, html[data-theme="light"] .f-inp, html[data-them
 .donut-box { position: relative; width: 148px; height: 148px; flex-shrink: 0; }
 .donut { width: 148px; height: 148px; overflow: visible; }
 .donut circle { fill: none; }
-.donut .seg-c { stroke-width: 12; transition: opacity 0.25s ease, stroke-width 0.25s ease; opacity: 0.45; }
-.donut .on.seg-c { opacity: 1; stroke-width: 16; }
+.donut .seg-c { stroke-width: 12; transition: stroke-width 0.25s ease; }
+.donut .on.seg-c { stroke-width: 17; }
 .donut-c { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 4px; }
 .donut-c b { font-weight: 500; font-size: 17px; letter-spacing: -0.6px; }
 .donut-c span { font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--t3); }
