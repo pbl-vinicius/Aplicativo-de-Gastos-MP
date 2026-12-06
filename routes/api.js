@@ -256,7 +256,7 @@ router.get('/avisos', async (req, res) => {
       const idx = MESES.indexOf(ctx.mesAtual);
       const anterior = idx > 0 ? await getExtrato(idx - 1) : [];
       avisosCache = acharAvisos(ctx.transacoes || [], anterior, {
-        mes: ctx.mesAtual, mesAnterior: idx > 0 ? MESES[idx - 1] : '', ano: cicloAtual().fim.getFullYear(),
+        mes: ctx.mesAtual, mesAnterior: idx > 0 ? MESES[idx - 1] : '', ano: new Date(cicloAtual().fim).getUTCFullYear(),
       });
       avisosCacheTime = Date.now();
     }
