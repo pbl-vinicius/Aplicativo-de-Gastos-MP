@@ -245,12 +245,14 @@ async function getContextoCompleto(mesAtual = 'Mai') {
     };
   });
 
-  // A compra real abate a provisão da mesma categoria (a planilha soma as duas).
+  // Provisões: a própria planilha desconta o que já foi usado, na linha
+  // "Provisões já usadas (automático)" do Extrato (valor negativo, com fórmula).
+  // O app só lê os totais do Dashboard, então fica igual à planilha. Aqui calculamos
+  // o detalhe por categoria para mostrar na tela.
   const provisoes = abaterProvisoes(transacoes);
-  const totalGastoPlanilha = totalGasto;
-  const totalGastoApp = totalGasto - provisoes.totalAbatido;
-  const balancoApp = balanco + provisoes.totalAbatido;
-  if (historico[mesAtual]) { historico[mesAtual].totalGasto = totalGastoApp; historico[mesAtual].balanco = balancoApp; }
+  provisoes.descontadoNaPlanilha = Math.round(-transacoes
+    .filter(t => t.secao === 'provisionados' && t.valor < 0)
+    .reduce((s, t) => s + t.valor, 0) * 100) / 100;
 
   return {
     mesAtual,
@@ -262,12 +264,11 @@ async function getContextoCompleto(mesAtual = 'Mai') {
     torrar,
     objetivos,
     investimentos,
-    totalGasto: totalGastoApp,
-    totalGastoPlanilha,
+    totalGasto,
     provisoes,
-    balanco: balancoApp,
+    balanco,
     metaEconomia,
-    saldoRestante: balancoApp - metaEconomia,
+    saldoRestante: balanco - metaEconomia,
     categorias,
     categoriasHistorico,
     investimentosDetalhe,

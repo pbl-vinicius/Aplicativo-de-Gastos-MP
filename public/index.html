@@ -988,7 +988,7 @@ function renderMetas() {
 
     <section class="card">
       <div class="card-h"><div class="card-t">Projeção</div><div class="card-s">até ${dm(c.fim)}</div></div>
-      <div class="row"><div class="row-main"><div class="row-t">Gasto até agora</div><div class="row-s aviso-s">${(d.provisoes || {}).totalAbatido > 0 ? 'fixos, parcelas e o dia a dia, já sem contar duas vezes ' + brl0(d.provisoes.totalAbatido) + ' de provisões usadas' : 'fixos, parcelas, provisões e o dia a dia'}</div></div><div class="row-v num">${brl0(d.totalGasto)}</div></div>
+      <div class="row"><div class="row-main"><div class="row-t">Gasto até agora</div><div class="row-s aviso-s">${(d.provisoes || {}).descontadoNaPlanilha > 0 ? 'fixos, parcelas e o dia a dia, já sem contar duas vezes ' + brl0(d.provisoes.descontadoNaPlanilha) + ' de provisões usadas' : 'fixos, parcelas, provisões e o dia a dia'}</div></div><div class="row-v num">${brl0(d.totalGasto)}</div></div>
       <div class="row"><div class="row-main"><div class="row-t">Previsão de gasto no mês</div><div class="row-s aviso-s">mais ${brl0(c.ritmoDia)} por dia nos ${Math.max(0, c.totalDias - c.hoje)} dias que faltam${c.pontuais > 0 ? ', sem repetir as compras grandes' : ''}</div></div><div class="row-v num">${brl0(c.gastoProjetado)}</div></div>
       <div class="row"><div class="row-main"><div class="row-t">${c.sobraProjetada >= 0 ? 'Sobra prevista' : 'Falta prevista'}</div><div class="row-s aviso-s">receita de ${brl0(d.receita)} menos a previsão</div></div><div class="row-v num">${brl0(Math.abs(c.sobraProjetada))}</div></div>
       <p class="veredito">${fraseDaMeta(d, c, meta)}</p>

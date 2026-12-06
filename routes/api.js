@@ -72,7 +72,6 @@ router.get('/dashboard', async (req, res) => {
       objetivos: ctx.objetivos,
       investimentos: ctx.investimentos,
       totalGasto: ctx.totalGasto,
-      totalGastoPlanilha: ctx.totalGastoPlanilha,
       provisoes: ctx.provisoes,
       balanco: ctx.balanco,
       metaEconomia: ctx.metaEconomia,
