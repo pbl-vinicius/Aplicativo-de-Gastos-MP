@@ -47,6 +47,10 @@ function ativarEntradaDeGastos() {
     return;
   }
   registrarHandlers(bot);
+  // Mostra no log qual bot é, para conferir que é o mesmo que está no grupo.
+  bot.getMe()
+    .then(eu => console.log(`🤖 Bot conectado: @${eu.username} (id ${eu.id})`))
+    .catch(err => console.error('Erro ao identificar o bot:', err.message));
   bot.setWebHook(`${base}/api/telegram/webhook`, {
     secret_token: segredo,
     allowed_updates: ['message', 'callback_query'],
