@@ -93,6 +93,8 @@ svg { display: block; }
 button.pill { background: var(--t1); color: var(--bg); border-color: transparent; }
 .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: var(--c0); }
 .st-ok .dot { background: var(--green); } .st-warn .dot { background: var(--orange); } .st-bad .dot { background: var(--red); }
+.pill.st-ok { --st: var(--green); } .pill.st-warn { --st: var(--orange); } .pill.st-bad { --st: var(--red); }
+.pill.st-ok, .pill.st-warn, .pill.st-bad { border-color: color-mix(in srgb, var(--st) 55%, transparent); background: color-mix(in srgb, var(--st) 12%, transparent); }
 
 /* Régua do ciclo: um traço por dia da fatura */
 .regua { display: flex; align-items: flex-end; gap: 3px; height: 26px; margin-top: 26px; }
