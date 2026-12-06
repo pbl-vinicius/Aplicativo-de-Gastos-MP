@@ -57,4 +57,4 @@ function getDiasRestantes(now) {
   return Math.round((c.fim - c.hoje) / DIA_MS) + 1;
 }
 
-module.exports = { DIAS_ANTES_DO_VENCIMENTO, MESES, getBillingMonth, getDiasDecorridos, getDiasRestantes };
+module.exports = { DIAS_ANTES_DO_VENCIMENTO, MESES, cicloAtual, getBillingMonth, getDiasDecorridos, getDiasRestantes };

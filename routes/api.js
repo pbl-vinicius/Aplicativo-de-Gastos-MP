@@ -13,7 +13,7 @@ const { botAtivo, registrarCompraApplePay } = require('../services/bot');
 const inbox = require('../services/inbox');
 const { getMetas, setMeta, deleteMeta } = require('../services/metas');
 
-const { MESES, getBillingMonth, getDiasDecorridos, getDiasRestantes } = require('../services/ciclo');
+const { MESES, cicloAtual, getBillingMonth, getDiasDecorridos, getDiasRestantes } = require('../services/ciclo');
 
 // Cache simples para não bater na Sheets API a cada request
 let ctxCache = null;
@@ -85,6 +85,10 @@ router.get('/dashboard', async (req, res) => {
       gastoPorCategoria,
       sugestoesMetas: metasCategorias,
       diasDecorridos,
+      // Datas do ciclo da fatura (AAAA-MM-DD) e histórico por categoria, para os gráficos.
+      cicloInicio: new Date(cicloAtual().inicio).toISOString().slice(0, 10),
+      cicloFim: new Date(cicloAtual().fim).toISOString().slice(0, 10),
+      categoriasHistorico: ctx.categoriasHistorico,
     });
   } catch (err) {
     console.error('/api/dashboard error:', err.message);
@@ -270,6 +274,62 @@ router.post('/pendentes/:linha/categoria', async (req, res) => {
   } catch (err) {
     console.error('/api/pendentes categoria error:', err.message);
     res.status(500).json({ error: 'Não consegui gravar a categoria.' });
+  }
+});
+
+// ─── POST /api/gastos ─────────────────────────────────────
+// Lança um gasto pelo app. Corpo: { valor, descricao, categoria (opcional), quem (opcional) }
+// Entra na Inbox Bot igual a um gasto do Telegram; o script da planilha leva para o Extrato.
+router.post('/gastos', async (req, res) => {
+  const { valor, descricao, categoria, quem } = req.body || {};
+  try {
+    let texto;
+    try { texto = inbox.montarTextoGasto(valor, descricao); }
+    catch { return res.status(400).json({ error: 'Valor inválido.' }); }
+    const pedida = String(categoria || '').trim();
+    let escolhida = '';
+    if (pedida) {
+      escolhida = (await inbox.getCategorias()).find(c => c === pedida);
+      if (!escolhida) return res.status(400).json({ error: 'Categoria não encontrada.' });
+    }
+    const linha = await inbox.registrarGasto({
+      texto,
+      chatTitle: 'App',
+      remetente: String(quem || '').replace(/\s+/g, ' ').trim().slice(0, 30) || 'App',
+      pendingId: `app-${Date.now()}`,
+    });
+    if (escolhida) await inbox.definirCategoria(linha, escolhida);
+    ctxCache = null;
+    ctxCacheTime = 0;
+    res.json({ ok: true, linha, texto, categoria: escolhida });
+  } catch (err) {
+    console.error('/api/gastos error:', err.message);
+    res.status(500).json({ error: 'Não consegui gravar o gasto.' });
+  }
+});
+
+// ─── Categorias ───────────────────────────────────────────
+// GET  /api/categorias          lista as categorias (vêm do Dashboard)
+// POST /api/categorias { nome } cria uma categoria nova na planilha
+router.get('/categorias', async (req, res) => {
+  try {
+    res.json({ categorias: await inbox.getCategorias() });
+  } catch (err) {
+    console.error('/api/categorias error:', err.message);
+    res.status(500).json({ error: 'Não consegui ler as categorias.' });
+  }
+});
+
+router.post('/categorias', async (req, res) => {
+  try {
+    const resultado = await inbox.criarCategoria((req.body || {}).nome);
+    if (!resultado.ok) return res.status(400).json({ error: resultado.erro });
+    ctxCache = null;
+    ctxCacheTime = 0;
+    res.json({ ok: true, nome: resultado.nome, categorias: await inbox.getCategorias({ forcar: true }) });
+  } catch (err) {
+    console.error('/api/categorias criar error:', err.message);
+    res.status(500).json({ error: 'Não consegui criar a categoria.' });
   }
 });
 

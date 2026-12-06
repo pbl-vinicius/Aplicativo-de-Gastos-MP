@@ -171,7 +171,8 @@ async function getExtrato(mesIndex = 4) {
 
   // Ajuste: o extrato começa na coluna B para Jan (col 1)
   // Estrutura: Data | Descrição | Valor | Tipo | Categoria | Descrição | Investimento | Valor
-  const range = `Extrato!${colLetterStart}2:${colLetterEnd}300`;
+  // Os lançamentos do bot ficam bem abaixo no bloco do mês, por isso lemos até a linha 3000.
+  const range = `Extrato!${colLetterStart}2:${colLetterEnd}3000`;
   const rows = await readRange(range);
 
   const transacoes = [];
