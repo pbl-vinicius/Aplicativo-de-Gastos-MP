@@ -141,6 +141,11 @@ html[data-theme="light"] .busca, html[data-theme="light"] .f-inp, html[data-them
 
 /* Falta categorizar */
 .aviso-s { white-space: normal; }
+.aviso-bar { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; background: color-mix(in srgb, var(--orange) 11%, var(--s1)); border: 1px solid color-mix(in srgb, var(--orange) 30%, transparent); border-radius: 28px; padding: 20px 20px 20px 22px; margin-top: 16px; color: var(--t1); }
+.aviso-ic { width: 34px; height: 34px; border-radius: 50%; flex: none; display: grid; place-items: center; background: var(--orange); color: var(--s1); font-family: var(--mono); font-size: 16px; font-weight: 600; }
+.aviso-txt { flex: 1; min-width: 0; }
+.aviso-k { font-family: var(--mono); font-size: 10.5px; letter-spacing: 1.4px; text-transform: uppercase; color: var(--t3); }
+.aviso-m { font-size: 15px; font-weight: 500; letter-spacing: -0.1px; margin-top: 5px; line-height: 1.35; }
 .chip-mini { padding: 8px 13px; font-size: 12.5px; flex: none; color: var(--t2); }
 .count { font-family: var(--mono); font-size: 11px; font-weight: 500; color: var(--bg); background: var(--t1); border-radius: 999px; padding: 2px 8px; margin-left: 10px; vertical-align: 2px; }
 .pend-select, .f-sel { -webkit-appearance: none; appearance: none; background: var(--s2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23888' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 14px center; border: 1px solid transparent; border-radius: 999px; padding: 10px 34px 10px 16px; font-size: 13.5px; font-weight: 500; max-width: 150px; outline: none; }
@@ -340,6 +345,8 @@ html[data-theme="light"] .seg { background: var(--bg); }
       </div>
     </div>
 
+    <div id="view-pendencias" class="panel"><div id="pendentes"></div><div id="avisos"></div><div id="pend-vazio"></div></div>
+
     <div id="view-categorias" class="panel">
       <div class="card">
         <div class="card-t">Nova categoria</div>
@@ -489,6 +496,7 @@ function openSub(id, title) {
   $('fab').style.display = 'none';
   if (id === 'investimentos') comDados(renderInvestimentos, 'inv-body');
   if (id === 'categorias') carregarCategorias();
+  if (id === 'pendencias') { carregarPendentes(); carregarAvisos(); }
 }
 function goBack() { goMain(currentMain); }
 
@@ -616,8 +624,7 @@ function renderHome() {
       <div><div class="trio-l">Meta</div><div class="trio-v num">${d.metaEconomia > 0 ? brl0(d.metaEconomia) : 'sem meta'}</div></div>
     </div>
 
-    <div id="pendentes"></div>
-    <div id="avisos"></div>
+    <div id="resumo-pend"></div>
 
     <section class="card">
       <div class="card-h"><div class="card-t">Ritmo do mês</div><div class="card-s">gasto acumulado</div></div>
@@ -689,6 +696,24 @@ function ligarRitmo() {
   box.addEventListener('pointercancel', sair);
 }
 
+// ── Aviso único na tela inicial, que abre a página de pendências ──
+let nPend = 0, nAvisos = 0;
+function atualizarResumo() {
+  const partes = [];
+  if (nPend) partes.push(nPend === 1 ? '1 gasto sem categoria' : nPend + ' gastos sem categoria');
+  if (nAvisos) partes.push(nAvisos === 1 ? '1 lançamento para conferir' : nAvisos + ' lançamentos para conferir');
+  const vazio = $('pend-vazio');
+  if (vazio) vazio.innerHTML = partes.length ? '' : '<div class="card"><div class="empty">Tudo em dia. Nada para categorizar nem conferir.</div></div>';
+  const alvo = $('resumo-pend');
+  if (!alvo) return;
+  alvo.innerHTML = partes.length ? `
+    <button class="aviso-bar" onclick="openSub('pendencias','Pendências')">
+      <span class="aviso-ic" aria-hidden="true">!</span>
+      <span class="aviso-txt"><span class="aviso-k">Aviso</span><div class="aviso-m">${partes.join(' e ')}</div></span>
+      <span class="chev" aria-hidden="true"><svg viewBox="0 0 14 14"><path d="M5 2l5 5-5 5"/></svg></span>
+    </button>` : '';
+}
+
 // ── Falta categorizar ────────────────────────────────────────
 async function carregarPendentes() {
   try {
@@ -697,6 +722,7 @@ async function carregarPendentes() {
     if (categorias.length) categoriasLista = categorias;
     const alvo = $('pendentes');
     if (!alvo) return;
+    nPend = pendentes.length; atualizarResumo();
     if (!pendentes.length) { alvo.innerHTML = ''; return; }
     const opcoes = categorias.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
     alvo.innerHTML = `
@@ -740,6 +766,7 @@ async function carregarAvisos() {
     const { avisos = [] } = await res.json();
     const vistos = avisosVistos();
     const lista = avisos.filter(a => !vistos.includes(a.id));
+    nAvisos = lista.length; atualizarResumo();
     if (!lista.length) { alvo.innerHTML = ''; return; }
     alvo.innerHTML = `
       <section class="card">
