@@ -423,6 +423,20 @@ html[data-theme="light"] .seg { background: var(--bg); }
     </div>
   </div>
 
+  <!-- Folha: meta de economia do mês -->
+  <div id="eco-sheet" class="sheet-bg" onclick="if(event.target===this)fecharFolhas()">
+    <div class="sheet">
+      <div class="grab"></div>
+      <div class="card-s" id="eco-mes">Meta de economia</div>
+      <div class="sheet-t" style="margin-top:4px">Quanto guardar neste mês</div>
+      <input class="big-inp num" id="eco-inp" inputmode="numeric" placeholder="R$ 0" aria-label="Meta de economia do mês" oninput="previaMetaEconomia()" onkeydown="if(event.key==='Enter')salvarMetaEconomia()"/>
+      <div class="chips" id="eco-chips"></div>
+      <div class="f-msg" id="eco-previa"></div>
+      <button class="f-btn" id="eco-btn" onclick="salvarMetaEconomia()">Salvar meta</button>
+      <div class="f-msg" id="eco-msg"></div>
+    </div>
+  </div>
+
   <!-- Folha: limite por categoria -->
   <div id="meta-sheet" class="sheet-bg" onclick="if(event.target===this)fecharFolhas()">
     <div class="sheet">
@@ -931,7 +945,7 @@ function renderMetas() {
   const d = dashData, c = calc;
   const meta = d.metaEconomia || 0;
   const folga = c.sobraProjetada - meta;
-  const estado = meta <= 0 ? ['', 'Sem meta na planilha'] : folga >= 0 ? ['st-ok', 'No caminho'] : c.sobraProjetada > 0 ? ['st-warn', 'Abaixo da meta'] : ['st-bad', 'Sem sobra prevista'];
+  const estado = meta <= 0 ? ['', 'Sem meta neste mês'] : folga >= 0 ? ['st-ok', 'No caminho'] : c.sobraProjetada > 0 ? ['st-warn', 'Abaixo da meta'] : ['st-bad', 'Sem sobra prevista'];
   const meses = Object.keys(d.historico || {});
   const serie = meses.map(m => ({ rotulo: m, valor: d.historico[m].balanco || 0, atual: m === d.mes }));
   window.limites = itensDeLimite();
@@ -944,6 +958,7 @@ function renderMetas() {
       <div class="hero-val num${meta > 0 ? '' : ' texto'}">${meta > 0 ? heroValor(meta) : 'Sem meta'}</div>
       <div class="hero-row">
         <span class="pill ${estado[0]}">${estado[0] ? '<i class="dot"></i>' : ''}${estado[1]}</span>
+        <button class="pill" onclick="abrirMetaEconomia()">${meta > 0 ? 'Mudar meta' : 'Definir meta'}</button>
       </div>
     </section>
 
@@ -1018,6 +1033,48 @@ function saveMeta() {
   return gravarLimite(cat => fetch(API + '/api/metas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ categoria: cat, valor }) }));
 }
 function removeMeta() { return gravarLimite(cat => fetch(API + '/api/metas/' + encodeURIComponent(cat), { method: 'DELETE' })); }
+
+// ── Meta de economia do mês ──────────────────────────────────
+const NOME_MES = { Jan: 'janeiro', Fev: 'fevereiro', Mar: 'março', Abr: 'abril', Mai: 'maio', Jun: 'junho', Jul: 'julho', Ago: 'agosto', Set: 'setembro', Out: 'outubro', Nov: 'novembro', Dez: 'dezembro' };
+function lerMetaDigitada() {
+  const n = parseInt(String($('eco-inp').value).replace(/\D/g, ''), 10);
+  return Number.isFinite(n) ? n : null;
+}
+function abrirMetaEconomia() {
+  const d = dashData; if (!d) return;
+  const atual = Math.round(d.metaEconomia || 0);
+  $('eco-mes').textContent = 'Fatura de ' + (NOME_MES[d.mes] || d.mes || 'este mês');
+  $('eco-inp').value = atual > 0 ? atual : '';
+  $('eco-msg').textContent = ''; $('eco-btn').disabled = false;
+  const opcoes = [...new Set([0, 1000, 2000, 3000, 4000, 5000])].filter(v => v !== atual).slice(0, 5);
+  $('eco-chips').innerHTML = opcoes.map(v => `<button class="chip" onclick="$('eco-inp').value=${v};previaMetaEconomia()">${v ? brl0(v) : 'Sem meta'}</button>`).join('');
+  previaMetaEconomia();
+  $('eco-sheet').classList.add('open');
+  setTimeout(() => $('eco-inp').focus(), 150);
+}
+// Mostra, enquanto digita, o que a meta nova deixa para gastar até o fim do mês.
+function previaMetaEconomia() {
+  const d = dashData, v = lerMetaDigitada();
+  if (!d || v === null) { $('eco-previa').textContent = ''; return; }
+  const sobra = (d.receita || 0) - (d.totalGasto || 0) - v;
+  const dias = Math.max(1, d.diasRestantes || 1);
+  $('eco-previa').textContent = sobra >= 0
+    ? `Com essa meta ainda dá para gastar ${brl0(sobra)}, cerca de ${brl0(sobra / dias)} por dia nos ${dias} dias que faltam.`
+    : `Com essa meta o mês já passou ${brl0(-sobra)} do orçamento.`;
+}
+async function salvarMetaEconomia() {
+  const v = lerMetaDigitada();
+  if (v === null) { $('eco-msg').textContent = 'Digite um valor (0 para ficar sem meta).'; return; }
+  $('eco-btn').disabled = true; $('eco-msg').textContent = 'Gravando na planilha...';
+  try {
+    const res = await fetch(API + '/api/meta-economia', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ valor: v }) });
+    const r = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(r.error || 'Não consegui gravar a meta.');
+    fecharFolhas(); invalidar();
+    toast(v > 0 ? 'Meta de ' + brl0(v) + ' gravada' : 'Mês sem meta');
+    goMain(currentMain);
+  } catch (e) { $('eco-btn').disabled = false; $('eco-msg').textContent = e.message; }
+}
 
 // ── Lançar gasto ─────────────────────────────────────────────
 function quemSalvo() { try { return localStorage.getItem('quem') || ''; } catch { return ''; } }

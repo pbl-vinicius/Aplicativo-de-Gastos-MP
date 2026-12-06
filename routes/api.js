@@ -244,6 +244,25 @@ router.post('/applepay', async (req, res) => {
   }
 });
 
+// ─── POST /api/meta-economia ──────────────────────────────
+// Muda a meta de economia do mês da fatura atual, direto na planilha. Corpo: { valor }
+router.post('/meta-economia', async (req, res) => {
+  const bruto = (req.body || {}).valor;
+  const valor = typeof bruto === 'string' ? Number(bruto.replace(/\./g, '').replace(',', '.')) : Number(bruto);
+  if (bruto == null || bruto === '' || !Number.isFinite(valor) || valor < 0) return res.status(400).json({ error: 'Valor inválido.' });
+  try {
+    const mes = getBillingMonth();
+    const r = await inbox.definirMetaEconomia(mes, valor);
+    if (!r.ok) return res.status(400).json({ error: r.erro });
+    ctxCache = null;
+    ctxCacheTime = 0;
+    res.json({ ok: true, mes, valor: r.valor });
+  } catch (err) {
+    console.error('/api/meta-economia error:', err.message);
+    res.status(500).json({ error: 'Não consegui gravar a meta.' });
+  }
+});
+
 // ─── GET /api/avisos ──────────────────────────────────────
 // Lançamentos que parecem repetidos no mês da fatura, para conferir na planilha.
 // Só leitura: nada é apagado nem alterado.

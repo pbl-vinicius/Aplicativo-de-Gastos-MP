@@ -39,3 +39,14 @@ test('sequência normal de parcelas não gera aviso', () => {
   const a = acharAvisos([t('2026-12-09', 'Seguro 9/10', 339), t('', 'Aluguel', 4000)], [t('2026-11-09', 'Seguro 8/10', 339), t('', 'Aluguel', 4000)]);
   assert.strictEqual(a.length, 0);
 });
+
+// ─── Meta de economia: achar a célula certa no Dashboard ───
+const { acharCelulaMeta } = require('../services/inbox');
+test('acha a célula da meta pelo rótulo e pelo mês', () => {
+  const rows = [['', 'Jan', 'Fev', 'Dez'], ['Receita', 1, 2, 3], [], ['Quanto queremos economizar', '', 1000, 3000]];
+  const c = acharCelulaMeta(rows, 'Dez');
+  assert.strictEqual(c.a1, 'Dashboard!D4');
+  assert.strictEqual(c.atual, 3000);
+  assert.strictEqual(acharCelulaMeta(rows, 'Mar'), null);
+  assert.strictEqual(acharCelulaMeta([['', 'Jan']], 'Jan'), null);
+});

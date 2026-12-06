@@ -332,6 +332,39 @@ async function listarPendentes() {
     .sort((a, b) => String(b.data).localeCompare(String(a.data)));
 }
 
+// ─── Meta de economia do mês ──────────────────────────────
+// Fica no Dashboard, na linha "Quanto queremos economizar", uma coluna por mês.
+// A célula é achada pelo rótulo da linha e pelo nome do mês no cabeçalho, não por posição.
+const ROTULO_META = 'quanto queremos economizar';
+
+function acharCelulaMeta(rows, mes) {
+  const cabecalho = (rows && rows[0]) || [];
+  const coluna = cabecalho.findIndex(c => String(c || '').trim().toLowerCase() === String(mes || '').trim().toLowerCase());
+  const linha = (rows || []).findIndex(r => String((r && r[0]) || '').trim().toLowerCase() === ROTULO_META);
+  if (coluna < 1 || linha < 1) return null;
+  return { linha: linha + 1, coluna, a1: `Dashboard!${colunaParaLetra(coluna)}${linha + 1}`, atual: (rows[linha] || [])[coluna] };
+}
+
+// Grava a meta do mês. Devolve { ok, valor } ou { ok: false, erro }.
+async function definirMetaEconomia(mes, valorBruto) {
+  const valor = Math.round(Number(valorBruto));
+  if (!Number.isFinite(valor) || valor < 0 || valor > 1000000) return { ok: false, erro: 'Valor inválido.' };
+  const sheets = getSheets();
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId: SPREADSHEET_ID, range: 'Dashboard!A1:M40', valueRenderOption: 'FORMULA',
+  });
+  const celula = acharCelulaMeta(res.data.values || [], mes);
+  if (!celula) return { ok: false, erro: 'Não achei a linha da meta na planilha.' };
+  // Se alguém pôs uma fórmula ali, não passamos por cima.
+  if (String(celula.atual == null ? '' : celula.atual).startsWith('=')) {
+    return { ok: false, erro: 'A meta desse mês é uma fórmula na planilha. Mude por lá.' };
+  }
+  await sheets.spreadsheets.values.update({
+    spreadsheetId: SPREADSHEET_ID, range: celula.a1, valueInputOption: 'RAW', requestBody: { values: [[valor]] },
+  });
+  return { ok: true, valor, celula: celula.a1 };
+}
+
 // ─── Nova categoria ───────────────────────────────────────
 //
 // A lista de categorias do Dashboard é a fonte única. Criar uma categoria é:
@@ -542,4 +575,5 @@ module.exports = {
   lerGasto, linhaPendente, acharNoExtrato, listarPendentes,
   validarNomeCategoria, localizarCategorias, montarFormulasCategoria, agruparFaixas,
   montarPedidosNovaCategoria, criarCategoria,
+  acharCelulaMeta, definirMetaEconomia,
 };
