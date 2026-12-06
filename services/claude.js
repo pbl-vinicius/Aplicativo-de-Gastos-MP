@@ -4,6 +4,7 @@
  */
 
 const Anthropic = require('@anthropic-ai/sdk');
+const { CLOSING_DAY, getDiasRestantes } = require('./ciclo');
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -114,9 +115,7 @@ ${JSON.stringify(contexto, null, 2)}
 // ─── System Prompt ──────────────────────────────────────────
 
 function buildSystemPrompt(ctx) {
-  const diasNoMes = 31;
-  const hoje = new Date().getDate();
-  const diasRestantes = diasNoMes - hoje;
+  const diasRestantes = getDiasRestantes();
   const limiteDiario = ctx.saldoRestante > 0
     ? (ctx.saldoRestante / diasRestantes).toFixed(2)
     : 0;
@@ -128,12 +127,12 @@ Não faz rodeios — vai direto ao número e ao insight. Usa emojis com moderaç
 
 CONTEXTO FINANCEIRO ATUAL (${ctx.dataConsulta}):
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Mês atual: ${ctx.mesAtual}
+Mês atual (ciclo da fatura, fecha dia ${CLOSING_DAY}): ${ctx.mesAtual}
 Receita: R$ ${fmt(ctx.receita)}
 Total gasto até agora: R$ ${fmt(ctx.totalGasto)}
 Saldo restante: R$ ${fmt(ctx.saldoRestante)}
-Limite por dia (para zerar no mês): R$ ${limiteDiario}
-Dias restantes no mês: ${diasRestantes}
+Limite por dia (para zerar no ciclo): R$ ${limiteDiario}
+Dias restantes no ciclo: ${diasRestantes}
 
 DESPESAS POR TIPO:
 - Fixas: R$ ${fmt(ctx.despesasFixas)}

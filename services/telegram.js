@@ -7,6 +7,7 @@ const TelegramBot = require('node-telegram-bot-api');
 const cron = require('node-cron');
 const { getContextoCompleto } = require('./sheets');
 const { gerarInsightDiario, verificarAlertas } = require('./claude');
+const { getBillingMonth, getDiasDecorridos } = require('./ciclo');
 
 let bot = null;
 const CHAT_ID = process.env.TELEGRAM_GROUP_CHAT_ID;
@@ -42,12 +43,12 @@ async function enviarMensagem(texto) {
  * Agenda os alertas automáticos via cron
  */
 function agendarAlertas() {
-  // Resumo diário — todo dia às 21h (horário de Brasília = UTC-3)
-  // No servidor Railway use UTC, então 21h BRT = 00h UTC (meia-noite)
-  cron.schedule('0 0 * * *', async () => {
+  // Resumo diário — todo dia às 21h no horário de Brasília.
+  // O fuso é definido na opção timezone abaixo, então o horário aqui já é o local.
+  cron.schedule('0 21 * * *', async () => {
     console.log('📊 Gerando resumo diário...');
     try {
-      const ctx = await getContextoCompleto(getMesAtual());
+      const ctx = await getContextoCompleto(getBillingMonth());
       const insight = await gerarInsightDiario(ctx);
       await enviarMensagem(`📊 <b>Resumo do dia — M&P Finance</b>\n\n${insight}`);
     } catch (err) {
@@ -58,7 +59,7 @@ function agendarAlertas() {
   // Verificação de alertas — todo dia às 12h
   cron.schedule('0 12 * * *', async () => {
     try {
-      const ctx = await getContextoCompleto(getMesAtual());
+      const ctx = await getContextoCompleto(getBillingMonth());
       const { alertas } = await verificarAlertas(ctx);
 
       for (const alerta of alertas) {
@@ -73,8 +74,8 @@ function agendarAlertas() {
   // Relatório semanal — toda segunda-feira às 9h
   cron.schedule('0 9 * * 1', async () => {
     try {
-      const ctx = await getContextoCompleto(getMesAtual());
-      const diasPassados = new Date().getDate();
+      const ctx = await getContextoCompleto(getBillingMonth());
+      const diasPassados = getDiasDecorridos();
       const mediaGastoDia = ctx.totalGasto / diasPassados;
 
       const msg = `
@@ -129,11 +130,6 @@ Vamos economizar juntos! 💪
 }
 
 // ─── Helpers ─────────────────────────────────────────────────
-
-function getMesAtual() {
-  const meses = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-  return meses[new Date().getMonth()];
-}
 
 function fmt(n) {
   return Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

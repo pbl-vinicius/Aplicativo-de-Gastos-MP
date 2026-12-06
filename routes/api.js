@@ -10,52 +10,7 @@ const { chat, clearHistory } = require('../services/claude');
 const { enviarAlertaImediato, testarBot } = require('../services/telegram');
 const { getMetas, setMeta, deleteMeta } = require('../services/metas');
 
-const CLOSING_DAY = 24;
-const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-
-// Retorna o mês de fatura vigente com base no dia de fechamento do cartão.
-// Ex: dia 25/05 → ciclo de junho (fechou dia 24/05).
-function getBillingMonth() {
-  const now = new Date();
-  const day = now.getDate();
-  const month = now.getMonth(); // 0-indexed
-  return day > CLOSING_DAY ? MESES[(month + 1) % 12] : MESES[month];
-}
-
-// Dias decorridos desde o início do ciclo de faturamento atual.
-function getDiasDecorridos() {
-  const now = new Date();
-  const day = now.getDate();
-  const month = now.getMonth();
-  const year = now.getFullYear();
-  let startMonth = month, startYear = year;
-  if (day <= CLOSING_DAY) {
-    startMonth = month - 1;
-    if (startMonth < 0) { startMonth = 11; startYear = year - 1; }
-  }
-  const cycleStart = new Date(startYear, startMonth, CLOSING_DAY + 1);
-  const today = new Date(year, month, day);
-  return Math.max(1, Math.floor((today - cycleStart) / 86400000) + 1);
-}
-
-// Dias restantes até o fechamento do ciclo atual (inclusive o dia de hoje).
-function getDiasRestantes() {
-  const now = new Date();
-  const day = now.getDate();
-  const month = now.getMonth();
-  const year = now.getFullYear();
-
-  let endMonth = month;
-  let endYear = year;
-  if (day > CLOSING_DAY) {
-    endMonth = month + 1;
-    if (endMonth === 12) { endMonth = 0; endYear = year + 1; }
-  }
-
-  const cycleEnd = new Date(endYear, endMonth, CLOSING_DAY);
-  const today    = new Date(year, month, day);
-  return Math.floor((cycleEnd - today) / 86400000) + 1;
-}
+const { MESES, getBillingMonth, getDiasDecorridos, getDiasRestantes } = require('../services/ciclo');
 
 // Cache simples para não bater na Sheets API a cada request
 let ctxCache = null;
