@@ -2,8 +2,8 @@
  * services/bot.js
  * Entrada de gastos pelo Telegram e pelo Apple Pay.
  *
- * - Mensagem no grupo com vírgula ("24,55 café") vira um gasto aguardando categoria,
- *   e o bot responde com um botão por categoria.
+ * - Mensagem no grupo com um valor ("24,55 café", "9 café") vira um gasto, que já
+ *   conta no mês, e o bot responde com um botão por categoria.
  * - Cada botão carrega o número da linha do gasto, então dá para ter vários gastos
  *   pendentes ao mesmo tempo e categorizar em qualquer ordem.
  * - As categorias vêm do Dashboard da planilha (services/inbox.js): o que estiver lá
@@ -16,7 +16,7 @@
 
 const {
   getCategorias, montarTextoGasto, registrarGasto, definirCategoria, ultimaLinhaAguardando,
-  criarCategoria,
+  criarCategoria, lerGasto,
 } = require('./inbox');
 
 const CHAT_ID = process.env.TELEGRAM_GROUP_CHAT_ID;
@@ -98,10 +98,11 @@ async function aoReceberMensagem(bot, msg) {
   }
   if (texto.startsWith('/')) return;
 
-  // Mesma regra que o cenário do Make usava: com vírgula é um gasto.
-  if (texto.includes(',')) {
+  // Começa (ou termina) com um valor: é um gasto. "9 café" e "9,00 café" valem igual.
+  const gasto = lerGasto(texto);
+  if (gasto) {
     const numeroLinha = await registrarGasto({
-      texto,
+      texto: gasto.texto,
       chatId: msg.chat.id,
       chatTitle: msg.chat.title,
       remetente: msg.from && msg.from.first_name,
@@ -109,7 +110,7 @@ async function aoReceberMensagem(bot, msg) {
       pendingId: `${msg.chat.id}-${msg.message_id}`,
       data: new Date(msg.date * 1000),
     });
-    await pedirCategoria(bot, msg.chat.id, numeroLinha, `🧾 ${texto}`, {
+    await pedirCategoria(bot, msg.chat.id, numeroLinha, `🧾 ${gasto.texto}`, {
       reply_to_message_id: msg.message_id,
     });
     return;

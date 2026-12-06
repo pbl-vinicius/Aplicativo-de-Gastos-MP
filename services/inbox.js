@@ -109,7 +109,7 @@ function proximaLinhaLivre(colunaA) {
   return ultima + 1;
 }
 
-// Cria a linha do gasto aguardando categoria. Retorna o número da linha criada.
+// Cria a linha do gasto, já liberada para o script e ainda sem categoria. Retorna o número da linha criada.
 async function registrarGasto({ texto, chatId, chatTitle, remetente, messageId, pendingId, data }) {
   const sheets = getSheets();
   const linha = new Array(15).fill('');
@@ -119,8 +119,7 @@ async function registrarGasto({ texto, chatId, chatTitle, remetente, messageId, 
   linha[3] = chatTitle || '';
   linha[4] = remetente || '';
   linha[5] = messageId == null ? '' : String(messageId);
-  linha[6] = STATUS_AGUARDANDO;
-  linha[8] = 'Aguardando categoria';
+  linha[6] = STATUS_PRONTO; // já liberado: o script lança no Extrato sem esperar a categoria
   linha[12] = TIPO_PADRAO;
   linha[14] = pendingId || '';
 
@@ -147,51 +146,190 @@ async function registrarGasto({ texto, chatId, chatTitle, remetente, messageId, 
   return resultado;
 }
 
-// Grava a categoria e libera a linha para o Apps Script lançar no Extrato.
-// Só mexe em linhas que ainda estão aguardando categoria: tocar duas vezes no botão,
-// ou em uma mensagem antiga, não relança um gasto que já foi para o Extrato.
-async function definirCategoria(numeroLinha, categoria) {
+// ─── Texto digitado no grupo ──────────────────────────────
+
+// Entende o que o casal digita e devolve no formato que o script da planilha aceita
+// ("[dd/mm ][Nx ]valor,centavos descrição[ #tipo]"), ou null se não for um gasto.
+// Aceita o valor com ou sem centavos ("9 café", "9,00 café", "9.5 café", "R$ 9 café")
+// e também o valor no fim ("café 9").
+function normalizarValor(bruto) {
+  let v = String(bruto || '').replace(/^R\$\s*/i, '');
+  if (!/^\d[\d.]*(,\d{1,2})?$/.test(v) && !/^\d+\.\d{1,2}$/.test(v)) return null;
+  if (/^\d{1,3}(\.\d{3})+$/.test(v)) v = v.replace(/\./g, ''); // 1.234 = mil duzentos e trinta e quatro
+  const n = parseValor(v);
+  return n === null ? null : formatarValor(n);
+}
+
+function lerGasto(textoBruto) {
+  let resto = String(textoBruto || '').replace(/\s+/g, ' ').trim();
+  if (!resto) return null;
+  let tipo = '';
+  const cerquilha = resto.indexOf('#');
+  if (cerquilha !== -1) {
+    tipo = resto.slice(cerquilha + 1).trim();
+    resto = resto.slice(0, cerquilha).trim();
+  }
+  let data = '';
+  let parcelas = '';
+  let m = /^(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)\s+(.*)$/.exec(resto);
+  if (m) { data = m[1]; resto = m[2]; }
+  m = /^(\d{1,2})\s?x\s+(.*)$/i.exec(resto);
+  if (m) { parcelas = m[1]; resto = m[2]; }
+
+  let valor = null;
+  let descricao = '';
+  m = /^((?:R\$\s*)?\d[\d.,]*)\s+(.+)$/i.exec(resto);
+  if (m) { valor = normalizarValor(m[1]); descricao = m[2]; }
+  if (valor === null) {
+    m = /^(.+?)\s+((?:R\$\s*)?\d[\d.,]*)$/i.exec(resto);
+    if (m && /\p{L}/u.test(m[1])) { valor = normalizarValor(m[2]); descricao = m[1]; }
+  }
+  if (valor === null || !/[\p{L}\p{N}]/u.test(descricao)) return null;
+  descricao = descricao.trim();
+
+  const texto = [data, parcelas && `${parcelas}x`, valor, descricao, tipo && `#${tipo}`].filter(Boolean).join(' ');
+  return { texto, valor: parseValor(valor), descricao, parcelas: parcelas ? Number(parcelas) : 1 };
+}
+
+// ─── Categoria ────────────────────────────────────────────
+//
+// O gasto entra na Inbox Bot já liberado (status "new"), sem categoria, e o script
+// lança no Extrato em até um minuto. Assim ele conta no mês na hora, mesmo que a
+// categoria só seja escolhida depois. Ao escolher:
+//   - se o script ainda não lançou, basta gravar a categoria na Inbox Bot (o script
+//     leva junto) e conferir depois;
+//   - se já lançou, gravamos também na linha do gasto no Extrato.
+
+const TEM_CATEGORIA_PENDENTE = [STATUS_AGUARDANDO, STATUS_PRONTO, 'done'];
+
+function linhaPendente(linha) {
+  const status = String(linha[6] || '').trim().toLowerCase();
+  // pending_id (coluna O) só existe nas linhas criadas depois que a categoria passou
+  // a ser gravada aqui; as antigas ficam de fora.
+  return TEM_CATEGORIA_PENDENTE.includes(status) && !String(linha[13] || '').trim() && !!String(linha[14] || '').trim();
+}
+
+// Acha no Extrato as células de categoria vazias do gasto. Função pura.
+//   cabecalho: linha 2 do Extrato   linhas: valores a partir da linha 3
+// Parcelas aparecem como "descrição 2/3", uma por mês, e entram todas.
+function acharNoExtrato(cabecalho, linhas, { descricao, valor, desde }) {
+  const alvo = String(descricao || '').trim().toLowerCase();
+  const achados = [];
+  (cabecalho || []).forEach((rotulo, col) => {
+    if (String(rotulo || '').trim().toLowerCase() !== 'categoria' || col < 4) return;
+    linhas.forEach((l, i) => {
+      if (!l || String(l[col] || '').trim()) return;
+      const desc = String(l[col - 3] || '').trim().toLowerCase().replace(/\s+\d+\/\d+$/, '');
+      if (!alvo || desc !== alvo) return;
+      const v = parseValor(l[col - 2]);
+      if (v === null || Math.abs(v - valor) > 0.005) return;
+      const data = String(l[col - 4] || '').trim();
+      if (desde && /^\d{4}-\d{2}-\d{2}$/.test(data) && data < desde) return;
+      achados.push({ linha: i + 3, coluna: col });
+    });
+  });
+  return achados;
+}
+
+async function aplicarCategoriaNoExtrato(textoDoGasto, categoria, recebidoEm) {
+  const gasto = lerGasto(textoDoGasto);
+  if (!gasto) return 0;
+  const sheets = getSheets();
+  const res = await sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID, range: 'Extrato!2:5000' });
+  const [cabecalho, ...linhas] = res.data.values || [];
+  // Ignora lançamentos bem anteriores ao gasto (mesma descrição e valor em outro mês).
+  const base = new Date(recebidoEm);
+  const desde = Number.isNaN(base.getTime()) ? '' : new Date(base.getTime() - 45 * 86400000).toISOString().slice(0, 10);
+  const achados = acharNoExtrato(cabecalho, linhas, { descricao: gasto.descricao, valor: gasto.valor, desde });
+  if (!achados.length) return 0;
+  await sheets.spreadsheets.values.batchUpdate({
+    spreadsheetId: SPREADSHEET_ID,
+    requestBody: {
+      valueInputOption: 'RAW',
+      data: achados.map(a => ({ range: `Extrato!${colunaParaLetra(a.coluna)}${a.linha}`, values: [[categoria]] })),
+    },
+  });
+  return achados.length;
+}
+
+async function lerLinhaInbox(numeroLinha) {
   const sheets = getSheets();
   const atual = await sheets.spreadsheets.values.get({
     spreadsheetId: SPREADSHEET_ID,
     range: `'${INBOX}'!A${numeroLinha}:O${numeroLinha}`,
   });
-  const linha = (atual.data.values || [])[0] || [];
+  return (atual.data.values || [])[0] || [];
+}
+
+// Depois de gravar a categoria em um gasto que o script ainda ia lançar, confere se
+// ela chegou ao Extrato (o script pode ter lido a linha um instante antes).
+function conferirDepois(numeroLinha, categoria, tentativa = 1) {
+  const timer = setTimeout(async () => {
+    try {
+      const linha = await lerLinhaInbox(numeroLinha);
+      const status = String(linha[6] || '').trim().toLowerCase();
+      if (status === 'done') await aplicarCategoriaNoExtrato(linha[1], categoria, linha[0]);
+      else if (status === STATUS_PRONTO && tentativa < 4) conferirDepois(numeroLinha, categoria, tentativa + 1);
+    } catch (err) {
+      console.error('[inbox] erro ao conferir categoria no Extrato:', err.message);
+    }
+  }, 80 * 1000);
+  if (timer.unref) timer.unref();
+}
+
+// Grava a categoria do gasto. Só mexe em gastos que ainda estão sem categoria: tocar
+// duas vezes no botão, ou em uma mensagem antiga, não muda nada.
+async function definirCategoria(numeroLinha, categoria) {
+  const sheets = getSheets();
+  const linha = await lerLinhaInbox(numeroLinha);
   const texto = linha[1] || '';
   const status = String(linha[6] || '').trim().toLowerCase();
-  if (status !== STATUS_AGUARDANDO) {
+  if (!linhaPendente(linha)) {
     return { ok: false, texto, categoria: linha[13] || '', status };
+  }
+  const dados = [{ range: `'${INBOX}'!N${numeroLinha}`, values: [[categoria]] }];
+  if (status === STATUS_AGUARDANDO) {
+    // Linha do fluxo antigo, que esperava a categoria para ser lançada.
+    dados.push({ range: `'${INBOX}'!I${numeroLinha}`, values: [['Categoria selecionada']] });
+    dados.push({ range: `'${INBOX}'!G${numeroLinha}`, values: [[STATUS_PRONTO]] });
   }
   await sheets.spreadsheets.values.batchUpdate({
     spreadsheetId: SPREADSHEET_ID,
-    requestBody: {
-      valueInputOption: 'RAW',
-      data: [
-        { range: `'${INBOX}'!N${numeroLinha}`, values: [[categoria]] },
-        { range: `'${INBOX}'!I${numeroLinha}`, values: [['Categoria selecionada']] },
-        // O status vai por último: é ele que libera a linha para o script.
-        { range: `'${INBOX}'!G${numeroLinha}`, values: [[STATUS_PRONTO]] },
-      ],
-    },
+    requestBody: { valueInputOption: 'RAW', data: dados },
   });
-  return { ok: true, texto, categoria, status: STATUS_PRONTO };
+  if (status === 'done') await aplicarCategoriaNoExtrato(texto, categoria, linha[0]);
+  else conferirDepois(numeroLinha, categoria);
+  return { ok: true, texto, categoria, status };
 }
 
-// Linha mais recente do chat que ainda aguarda categoria (para quem digita a categoria).
-async function ultimaLinhaAguardando(chatId) {
+async function lerInbox() {
   const sheets = getSheets();
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: SPREADSHEET_ID,
     range: `'${INBOX}'!A2:O`,
   });
-  const linhas = res.data.values || [];
-  for (let i = linhas.length - 1; i >= 0; i -= 1) {
-    const status = String(linhas[i][6] || '').trim().toLowerCase();
-    if (status === STATUS_AGUARDANDO && String(linhas[i][2] || '') === String(chatId)) {
-      return i + 2;
-    }
-  }
-  return null;
+  return res.data.values || [];
+}
+
+// Linha mais recente do chat ainda sem categoria (para quem digita a categoria).
+async function ultimaLinhaAguardando(chatId) {
+  const linhas = await lerInbox();
+  let melhor = null;
+  linhas.forEach((l, i) => {
+    if (!linhaPendente(l) || String(l[2] || '') !== String(chatId)) return;
+    if (!melhor || String(l[0]) >= melhor.data) melhor = { linha: i + 2, data: String(l[0]) };
+  });
+  return melhor ? melhor.linha : null;
+}
+
+// Gastos ainda sem categoria, do mais novo para o mais antigo (para a tela do app).
+async function listarPendentes() {
+  const linhas = await lerInbox();
+  return linhas
+    .map((l, i) => ({ l, linha: i + 2 }))
+    .filter(({ l }) => linhaPendente(l))
+    .map(({ l, linha }) => ({ linha, data: l[0] || '', texto: l[1] || '', quem: l[4] || '', origem: l[3] || '' }))
+    .sort((a, b) => String(b.data).localeCompare(String(a.data)));
 }
 
 // ─── Nova categoria ───────────────────────────────────────
@@ -401,6 +539,7 @@ module.exports = {
   extrairCategorias, getCategorias,
   parseValor, formatarValor, montarTextoGasto,
   proximaLinhaLivre, registrarGasto, definirCategoria, ultimaLinhaAguardando,
+  lerGasto, linhaPendente, acharNoExtrato, listarPendentes,
   validarNomeCategoria, localizarCategorias, montarFormulasCategoria, agruparFaixas,
   montarPedidosNovaCategoria, criarCategoria,
 };

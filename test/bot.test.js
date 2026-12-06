@@ -204,3 +204,57 @@ test('blocos do Dashboard são achados pelos rótulos', () => {
   assert.deepStrictEqual(localizarBlocos(rows), { provisionado: 4, investimentos: 11, objetivos: 14 });
   assert.deepStrictEqual(linhasDeCategorias(rows).map(r => r[0]), ['Moradia', 'Pets']);
 });
+
+// ─── Valor com ou sem centavos, e gasto contado na hora ───
+
+test('valor é aceito com ou sem centavos, no começo ou no fim', () => {
+  const t = s => { const g = inbox.lerGasto(s); return g && g.texto; };
+  assert.strictEqual(t('9 café'), '9,00 café');
+  assert.strictEqual(t('9,00 café'), '9,00 café');
+  assert.strictEqual(t('9,5 café'), '9,50 café');
+  assert.strictEqual(t('24.55 café'), '24,55 café');
+  assert.strictEqual(t('R$ 1.234,5 mercado do mês'), '1234,50 mercado do mês');
+  assert.strictEqual(t('1.234 notebook'), '1234,00 notebook');
+  assert.strictEqual(t('café 9'), '9,00 café');
+  assert.strictEqual(t('05/12 9 café'), '05/12 9,00 café');
+  assert.strictEqual(t('3x 24 tênis #Despesas essenciais'), '3x 24,00 tênis #Despesas essenciais');
+  assert.deepStrictEqual(inbox.lerGasto('3x 24 tênis'), { texto: '3x 24,00 tênis', valor: 24, descricao: 'tênis', parcelas: 3 });
+  assert.strictEqual(t('9'), null);
+  assert.strictEqual(t('oi tudo bem'), null);
+  assert.strictEqual(t('Mercado'), null);
+  assert.strictEqual(t('nova categoria Pets'), null);
+});
+
+test('"9 café" no grupo vira gasto no formato do script', async () => {
+  const b = botFalso();
+  await bot.aoReceberMensagem(b, msg('9 café', 95));
+  assert.strictEqual([...linhas.values()].pop().texto, '9,00 café');
+  assert.match(b.enviados[0].text, /9,00 café/);
+});
+
+test('gasto sem categoria é pendente em qualquer etapa; com categoria ou antigo, não', () => {
+  const l = (status, cat, id = 'x-1') => ['2026-12-06', '1,00 a', '-1', 'G', 'P', '1', status, '', '', '', '', '', 'Despesas Extras', cat, id];
+  assert.ok(inbox.linhaPendente(l('new', '')));
+  assert.ok(inbox.linhaPendente(l('done', '')));
+  assert.ok(inbox.linhaPendente(l('awaiting_category', '')));
+  assert.ok(!inbox.linhaPendente(l('done', 'Mercado')));
+  assert.ok(!inbox.linhaPendente(l('cancelado', '')));
+  assert.ok(!inbox.linhaPendente(l('error', '')));
+  assert.ok(!inbox.linhaPendente(l('done', '', '')));
+});
+
+test('categoria tardia acha o gasto no Extrato, com parcelas, e poupa o resto', () => {
+  const cab = ['Receita', 'Valor', 'Data da despesa', 'Descrição', 'Valor', 'Tipo de despesa', 'Categoria', 'Descrição', 'Investimento', 'Valor', '',
+    'Receita', 'Valor', 'Data da despesa', 'Descrição', 'Valor', 'Tipo de despesa', 'Categoria'];
+  const linhasExtrato = [
+    ['', '', '2026-12-06', 'Tênis 1/3', 'R$ 24,00', 'Despesas Extras', '', '', '', '', '', '', '', '2027-01-06', 'tênis 2/3', 'R$ 24,00', 'Despesas Extras'],
+    ['', '', '2026-12-06', 'tênis', 'R$ 24,00', 'Despesas Extras', 'Lazer'],      // já tem categoria
+    ['', '', '2026-12-06', 'tênis', 'R$ 30,00', 'Despesas Extras', ''],           // outro valor
+    ['', '', '2026-03-01', 'tênis', 'R$ 24,00', 'Despesas Extras', ''],           // antigo demais
+    ['', '', '', 'tênis novo', 'R$ 24,00', 'Despesas Extras', ''],                // outra descrição
+  ];
+  assert.deepStrictEqual(
+    inbox.acharNoExtrato(cab, linhasExtrato, { descricao: 'tênis', valor: 24, desde: '2026-10-22' }),
+    [{ linha: 3, coluna: 6 }, { linha: 3, coluna: 17 }],
+  );
+});
