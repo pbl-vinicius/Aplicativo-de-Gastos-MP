@@ -1,11 +1,11 @@
 {
   "name": "Dindin",
   "short_name": "Dindin",
-  "description": "M&P Finance — controle financeiro do casal",
+  "description": "Controle financeiro do casal",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#000000",
-  "theme_color": "#000000",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
   "orientation": "portrait",
   "icons": [
     {

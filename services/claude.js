@@ -139,7 +139,7 @@ DESPESAS POR TIPO:
 - Essenciais: R$ ${fmt(ctx.despesasEssenciais)}
 - Extras: R$ ${fmt(ctx.despesasExtras)}
 
-GASTOS POR CATEGORIA (acumulado no ano):
+${contextoDoBanco(ctx)}GASTOS POR CATEGORIA (${ctx.noBanco ? 'neste mês' : 'acumulado no ano'}):
 ${Object.entries(ctx.categorias || {}).map(([k, v]) => `- ${k}: R$ ${fmt(v)}`).join('\n')}
 
 HISTÓRICO MENSAL:
@@ -155,6 +155,22 @@ INSTRUÇÕES:
 - Para perguntas sobre limite do dia, calcule com base no saldo restante e dias restantes
 - Seja honesto se algo estiver fora de controle, mas construtivo
 - Respostas curtas quando possível (3-6 linhas). Só detalhe quando pedido explicitamente`;
+}
+
+// O que só existe com o banco: previsão, semana, vale, plano, compras e patrimônio.
+function contextoDoBanco(ctx) {
+  if (!ctx.noBanco) return '';
+  const { previsao: p, semana: s, vr, plano, saidas } = ctx;
+  const linhas = [
+    `PREVISÃO: no ritmo atual o mês fecha com R$ ${fmt(p.gastoProjetado)} de gasto e R$ ${fmt(p.sobraProjetada)} de sobra. Meta de guardar: R$ ${fmt(ctx.metaEconomia)}${ctx.metaPara ? ` (${ctx.metaPara.nome})` : ''}.`,
+    `SEMANA (${s.de} a ${s.ate}): limite R$ ${fmt(s.limite)}, gasto R$ ${fmt(s.gasto)}, resta R$ ${fmt(s.resta)}.`,
+  ];
+  if (vr) linhas.push(`VALE (VA e VR): saldo ${vr.saldo === null ? 'não informado' : 'R$ ' + fmt(vr.saldo)}, cai R$ ${fmt(vr.proximoValor)} em ${vr.proximoEm}${vr.acabaEm ? `, deve acabar em ${vr.acabaEm}` : ''}. Compras no vale não entram no gasto do mês.`);
+  if (plano) linhas.push(`PLANO EM CURSO: ${plano.titulo}, desde ${plano.desde}. ${(plano.cortes || []).map(c => `${c.categoria}: gastou R$ ${fmt(c.gasto)} de R$ ${fmt(c.teto)}`).join('; ')}`);
+  else if (saidas.opcoes.length) linhas.push(`FALTA PARA A META: R$ ${fmt(saidas.falta)}. Saídas possíveis: ${saidas.opcoes.map(o => o.titulo).join('; ')}.`);
+  if (ctx.planejadas.length) linhas.push(`COMPRAS PLANEJADAS: ${ctx.planejadas.map(c => `${c.descricao} R$ ${fmt(c.valor)} (${c.mes})`).join('; ')}`);
+  linhas.push(`PATRIMÔNIO: ${ctx.bens.map(b => `${b.nome}: ${b.valor === null ? 'sem valor informado' : 'R$ ' + fmt(b.valor)}${b.alvo ? ` de R$ ${fmt(b.alvo)}` : ''}${b.atualizadoEm ? ` (em ${b.atualizadoEm})` : ''}`).join('; ')}`);
+  return linhas.join('\n') + '\n\n';
 }
 
 function fmt(n) {

@@ -57,4 +57,35 @@ function getDiasRestantes(now) {
   return Math.round((c.fim - c.hoje) / DIA_MS) + 1;
 }
 
-module.exports = { DIAS_ANTES_DO_VENCIMENTO, MESES, cicloAtual, getBillingMonth, getDiasDecorridos, getDiasRestantes };
+// ─── Meses de fatura como "AAAA-MM" ───────────────────────
+
+const iso = ts => new Date(ts).toISOString().slice(0, 10);
+const hojeISO = now => iso(cicloAtual(now).hoje);
+
+// Mês de fatura em que cai uma data "AAAA-MM-DD".
+function mesDaData(data) {
+  const [ano, mes, dia] = data.split('-').map(Number);
+  const passou = Date.UTC(ano, mes - 1, dia) >= inicioDoCicloNoMes(ano, mes - 1);
+  return somarMeses(data.slice(0, 7), passou ? 1 : 0);
+}
+function mesAtual(now) { return mesDaData(hojeISO(now)); }
+
+function somarMeses(chave, n) {
+  const [ano, mes] = chave.split('-').map(Number);
+  return new Date(Date.UTC(ano, mes - 1 + n, 1)).toISOString().slice(0, 7);
+}
+// Quantos meses vão de a até b.
+function distanciaMeses(a, b) {
+  const [aa, am] = a.split('-').map(Number), [ba, bm] = b.split('-').map(Number);
+  return (ba - aa) * 12 + (bm - am);
+}
+// Primeiro e último dia do ciclo de um mês de fatura.
+function limitesDoMes(chave) {
+  const [ano, mes] = chave.split('-').map(Number);
+  return { inicio: iso(inicioDoCicloNoMes(ano, mes - 2)), fim: iso(inicioDoCicloNoMes(ano, mes - 1) - DIA_MS) };
+}
+const somarDias = (data, n) => iso(Date.parse(data + 'T00:00:00Z') + n * DIA_MS);
+const diasEntre = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / DIA_MS);
+const nomeCurto = chave => MESES[Number(chave.slice(5)) - 1];
+
+module.exports = { hojeISO, mesDaData, mesAtual, somarMeses, distanciaMeses, limitesDoMes, somarDias, diasEntre, nomeCurto, DIAS_ANTES_DO_VENCIMENTO, MESES, cicloAtual, getBillingMonth, getDiasDecorridos, getDiasRestantes };

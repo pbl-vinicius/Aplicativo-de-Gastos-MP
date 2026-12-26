@@ -1,0 +1,348 @@
+// O app no modo banco, de ponta a ponta: importação, gastos, mês, plano, rotas, bot e cópia na planilha.
+// Usa um Postgres em memória e uma planilha inventada (test/apoio/banco.js).
+const test = require('node:test');
+const { mock } = test;
+const assert = require('node:assert');
+const http = require('node:http');
+
+process.env.TELEGRAM_GROUP_CHAT_ID = '-100';
+process.env.BOT_NO_APP = 'true';
+process.env.APPLEPAY_TOKEN = 'segredo-de-teste';
+
+const { pararRelogio, planilha, SEMENTE, novoBanco, fecharBanco } = require('./apoio/banco');
+
+const PLANILHA = planilha({
+  // Início de 2026 e, por cima, o que o script antigo já tinha lançado do ano novo.
+  Jan: [['2026-01-10', 'Mercado antigo', 200, 'Mercado'], ['2026-12-28', 'Padaria', 25, 'Comida fora'], ['2027-01-05', 'Sofá 2/3', 300, 'Moradia']],
+  Out: [...Array.from({ length: 8 }, () => ['2026-10-17', 'cabelo', 45, 'Outros'])],
+  Nov: [['2026-11-10', 'Restaurante', 100, 'Comida fora']],
+  Dez: [
+    ['', 'Aluguel', 3000, 'Moradia'], ['', 'Natal', 400, 'Outros'],
+    ['⬇ Assinaturas ⬇'], ['', 'Streaming', 40, 'Lazer'],
+    ['⬇ Provisionados ⬇'], ['', 'Mercado extra', 500, 'Mercado'],
+    ['⬇ Parcelado ⬇'], ['', 'Carro 8/18', 1000, 'Outros'], ['', 'Curso 3/3', 90, 'Outros'],
+    ['⬇ Gastos ⬇'], ['2026-12-05', 'Sofá 1/3', 300, 'Moradia'], ['2026-12-10', 'Tênis 1/2', 150, 'Outros'], [46360, 'Farmácia', '1.234,56', 'Categoria que não existe'],
+  ],
+});
+
+let db, fonte, importar, base, servidor;
+// O relógio fica parado no dia, mas anda um pouco a cada passo: a ordem dos lançamentos importa.
+const pedir = async (metodo, caminho, corpo) => {
+  mock.timers.tick(20);
+  const res = await fetch(base + '/api' + caminho, { method: metodo, headers: { 'Content-Type': 'application/json' }, body: corpo && JSON.stringify(corpo) });
+  return { status: res.status, ...(await res.json()) };
+};
+const painel = () => pedir('GET', '/dashboard');
+const perto = (a, b, msg) => assert.ok(Math.abs(a - b) < 0.011, `${msg || ''} esperado ${b}, veio ${a}`);
+
+test.before(async () => {
+  pararRelogio();
+  db = await novoBanco();
+  fonte = require('../services/fonte');
+  importar = require('../services/importar');
+  assert.strictEqual(fonte.noBanco, true);
+  await importar.importarSeVazio({ ler: async () => PLANILHA, semente: SEMENTE });
+  const express = require('express'), app = express();
+  app.use(express.json());
+  app.use('/api', require('../routes/api'));
+  servidor = http.createServer(app);
+  await new Promise(ok => servidor.listen(0, ok));
+  base = 'http://127.0.0.1:' + servidor.address().port;
+});
+test.after(async () => { servidor.closeAllConnections(); servidor.close(); await fecharBanco(); });
+
+// ─── Importação ───────────────────────────────────────────
+
+test('a importação separa 2026 do que já é do ano novo', async () => {
+  const linhas = await db.q('SELECT mes, descricao, valor_c, origem, categoria FROM gastos ORDER BY id');
+  const de = d => linhas.filter(l => l.descricao === d);
+  assert.strictEqual(de('Mercado antigo')[0].mes, '2026-01');
+  assert.strictEqual(de('Padaria')[0].mes, '2027-01');
+  assert.strictEqual(de('Padaria')[0].origem, 'planilha');
+  assert.strictEqual(de('cabelo').length, 1, 'repetição do script antigo entra uma vez');
+  assert.deepStrictEqual([de('Farmácia')[0].valor_c, de('Farmácia')[0].categoria], [123456, '']);
+  assert.strictEqual(de('Tênis 2/2')[0].mes, '2027-01', 'parcela que faltava é criada');
+  assert.strictEqual(de('Sofá 2/3').length, 1, 'parcela já lançada não se repete');
+});
+
+test('os fixos de dezembro viram o molde do ano novo', async () => {
+  const r = await db.q("SELECT descricao, tipo, inicio, fim, parcela_inicial, parcelas FROM recorrentes WHERE ref LIKE 'planilha-dez-%' ORDER BY id");
+  assert.deepStrictEqual(r.map(x => [x.descricao, x.tipo]), [['Aluguel', 'fixos'], ['Streaming', 'assinaturas'], ['Mercado extra', 'provisionados'], ['Carro', 'parcelado']]);
+  assert.deepStrictEqual({ ...r[3] }, { descricao: 'Carro', tipo: 'parcelado', inicio: '2027-01', fim: '2027-10', parcela_inicial: 9, parcelas: 18 });
+});
+
+test('importar de novo não faz nada e gasto atrasado entra uma vez', async () => {
+  assert.strictEqual(await importar.importarSeVazio({ ler: async () => { throw new Error('não devia ler'); } }), null);
+  const nova = JSON.parse(JSON.stringify(PLANILHA));
+  nova.extrato[20] = ['2027-01-20', 'Chegou tarde', 10, '', 'Lazer'];
+  assert.strictEqual(await importar.buscarAtrasados({ ler: async () => nova }), 1);
+  assert.strictEqual(await importar.buscarAtrasados({ ler: async () => nova }), 0);
+});
+
+test('sem a semente nada é importado', async () => {
+  const antes = await db.lerConfig('importado');
+  await db.gravarConfig('importado', null);
+  await assert.rejects(importar.importarSeVazio({ ler: async () => PLANILHA }), /SEMENTE_2027/);
+  await db.gravarConfig('importado', antes);
+});
+
+// ─── O mês ────────────────────────────────────────────────
+
+test('o painel soma renda, fixos e meta do mês', async () => {
+  const d = await painel();
+  assert.strictEqual(d.mesChave, '2027-02');
+  assert.deepStrictEqual([d.cicloInicio, d.cicloFim], ['2027-01-25', '2027-02-21']);
+  assert.strictEqual(d.receita, 10000, 'o bico acabou em janeiro');
+  assert.strictEqual(d.metaEconomia, 1000);
+  perto(d.totalGasto, 3000 + 40 + 500 + 1000);
+  perto(d.saldoRestante, d.receita - d.metaEconomia - d.totalGasto);
+  assert.ok(d.transacoes.some(t => t.descricao === 'Carro 10/18'));
+});
+
+test('compra real abate a provisão da mesma categoria', async () => {
+  const antes = await painel();
+  const { linha } = await pedir('POST', '/gastos', { valor: '200', descricao: 'feira', categoria: 'Mercado', quem: 'Pablo' });
+  perto((await painel()).totalGasto, antes.totalGasto);
+  await pedir('DELETE', `/gastos/${linha}`);
+});
+
+test('reserva, carro e casa mostram quanto já foi pago', async () => {
+  const { bens } = await painel(), de = n => bens.find(b => b.nome === n);
+  assert.strictEqual(de('Reserva').pct, 80);
+  assert.deepStrictEqual([de('Carro').parcelas.pagas, de('Carro').parcelas.total], [9, 18]);
+  perto(de('Carro').valor, 10000 + 9 * 1000);
+  perto(de('Carro').alvo, 28000);
+  // Uma mensal venceu em 25/01, depois da última atualização; a intermediária ainda não.
+  assert.strictEqual(de('Casa').contadas, 1);
+  perto(de('Casa').valor, 30800);
+  assert.strictEqual(de('Casa').proximos[0].data, '2027-02-25');
+});
+
+// ─── Gastos ───────────────────────────────────────────────
+
+test('lançar, editar, apagar e desfazer pelo app', async () => {
+  const antes = (await painel()).saldoRestante;
+  const { linha } = await pedir('POST', '/gastos', { valor: '45,90', descricao: 'cinema', categoria: 'Lazer', quem: 'Pablo' });
+  perto((await painel()).saldoRestante, antes - 45.9);
+  assert.strictEqual((await pedir('PATCH', `/gastos/${linha}`, { valor: '60' })).status, 200);
+  perto((await painel()).saldoRestante, antes - 60);
+  await pedir('PATCH', `/gastos/${linha}`, { data: '2027-01-20' });
+  perto((await painel()).saldoRestante, antes, 'mudou para a fatura anterior');
+  await pedir('PATCH', `/gastos/${linha}`, { data: '2027-02-09' });
+  await pedir('DELETE', `/gastos/${linha}`);
+  perto((await painel()).saldoRestante, antes);
+  await pedir('POST', `/gastos/${linha}/restaurar`);
+  perto((await painel()).saldoRestante, antes - 60);
+  await pedir('DELETE', `/gastos/${linha}`);
+  assert.strictEqual((await pedir('PATCH', `/gastos/${linha}`, { valor: '1' })).status, 400);
+});
+
+test('entradas inválidas são recusadas', async () => {
+  for (const [m, c, corpo] of [
+    ['POST', '/gastos', { valor: 'abc', descricao: 'x' }], ['POST', '/gastos', { valor: '10', descricao: 'x', parcelas: 99 }],
+    ['POST', '/gastos', { valor: '10', descricao: 'x', categoria: 'Inexistente' }], ['PATCH', '/gastos/abc', { valor: '1' }],
+    ['GET', '/meses/2027-13'], ['POST', '/recorrentes', { tipo: 'fixos', descricao: 'x', valor: -1 }], ['POST', '/bens', { tipo: 'reserva', nome: '' }],
+    ['POST', '/meta-economia', { valor: -5 }], ['POST', '/vr/saldo', { valor: 'x' }], ['POST', '/planejadas', { descricao: '', valor: 10 }],
+  ]) assert.strictEqual((await pedir(m, c, corpo)).status, 400, `${m} ${c} ${JSON.stringify(corpo)}`);
+});
+
+test('parcelado cai uma vez por mês e a categoria vale para todas', async () => {
+  const { linha } = await pedir('POST', '/gastos', { valor: '100', descricao: 'fone', parcelas: 3, quem: 'Mariana', data: '2027-01-31' });
+  const linhas = () => db.q("SELECT mes, data, categoria FROM gastos WHERE descricao LIKE 'fone %' ORDER BY id");
+  assert.deepStrictEqual((await linhas()).map(l => [l.mes, l.data]), [['2027-02', '2027-01-31'], ['2027-03', '2027-02-28'], ['2027-04', '2027-03-31']]);
+  assert.strictEqual((await pedir('GET', '/pendentes')).pendentes.filter(p => p.texto.includes('fone')).length, 1);
+  assert.strictEqual((await pedir('POST', `/pendentes/${linha}/categoria`, { categoria: 'Lazer' })).status, 200);
+  assert.deepStrictEqual((await linhas()).map(l => l.categoria), ['Lazer', 'Lazer', 'Lazer']);
+  assert.strictEqual((await pedir('POST', `/pendentes/${linha}/categoria`, { categoria: 'Mercado' })).status, 409);
+  await db.q("DELETE FROM gastos WHERE descricao LIKE 'fone %'");
+});
+
+test('a data digitada escolhe o ano certo na virada', () => {
+  const { resolverData } = require('../services/entrada');
+  assert.strictEqual(resolverData('28/12', '2027-01-03'), '2026-12-28');
+  assert.strictEqual(resolverData('03/01', '2026-12-30'), '2027-01-03');
+  assert.strictEqual(resolverData('31/02', '2027-02-10'), null);
+});
+
+test('mês fechado continua disponível', async () => {
+  const m = await pedir('GET', '/meses/2026-12');
+  assert.strictEqual(m.receita, 9000);
+  assert.ok(m.transacoes.some(t => t.descricao === 'Aluguel') && m.transacoes.some(t => t.descricao === 'Sofá 1/3'));
+  perto(m.total, m.transacoes.reduce((s, t) => s + t.valor, 0));
+});
+
+// ─── Vale, meta, planejadas, plano ────────────────────────
+
+test('compra no vale não entra no mês e desconta do saldo', async () => {
+  const antes = await painel();
+  await pedir('POST', '/vr/saldo', { valor: 620 });
+  const { linha } = await pedir('POST', '/gastos', { valor: '30', descricao: 'almoço', meio: 'vr', quem: 'Pablo' });
+  const d = await painel();
+  perto(d.saldoRestante, antes.saldoRestante);
+  perto(d.vr.saldo, 590);
+  assert.strictEqual(d.vr.proximoEm, '2027-02-26', 'último dia útil de fevereiro');
+  await pedir('DELETE', `/gastos/${linha}`);
+});
+
+test('o crédito do vale pode mudar em um mês só', async () => {
+  assert.strictEqual((await pedir('POST', '/vr', { mes: '2027-02', valorDoMes: 450, dataDoMes: '2027-02-24' })).status, 200);
+  let { vr } = await painel();
+  assert.deepStrictEqual([vr.proximoEm, vr.proximoValor], ['2027-02-24', 450]);
+  assert.strictEqual((await pedir('POST', '/vr', { mes: '2027-02', dataDoMes: '2027-03-01' })).status, 400);
+  await pedir('POST', '/vr', { mes: '2027-02', valorDoMes: 900, dataDoMes: '2027-02-26' });
+  ({ vr } = await painel());
+  assert.deepStrictEqual([vr.proximoEm, vr.proximoValor], ['2027-02-26', 900]);
+  assert.deepStrictEqual((await db.lerConfig('ajustes')).vr.excecoes, {});
+});
+
+test('a compra planejada separa o dinheiro e adiar devolve', async () => {
+  const antes = (await painel()).saldoRestante;
+  await pedir('POST', '/planejadas', { descricao: 'Mala', valor: 400 });
+  let d = await painel();
+  perto(d.saldoRestante, antes - 400);
+  await pedir('PATCH', `/planejadas/${d.planejadas[0].id}`, { acao: 'adiar' });
+  d = await painel();
+  perto(d.saldoRestante, antes);
+  assert.strictEqual(d.planejadas[0].mes, '2027-03');
+  await pedir('PATCH', `/planejadas/${d.planejadas[0].id}`, { acao: 'apagar' });
+});
+
+test('quando o mês sai da rota há saídas, e o plano pode ser desfeito', async () => {
+  const { linha } = await pedir('POST', '/gastos', { valor: '4800', descricao: 'conserto', categoria: 'Outros', quem: 'Pablo' });
+  const antes = await painel();
+  assert.notStrictEqual(antes.saidas.situacao, 'ok');
+  assert.ok(antes.saidas.opcoes.length > 0);
+  const meta = antes.saidas.opcoes.find(o => o.id === 'meta');
+  assert.strictEqual((await pedir('POST', '/plano', { opcao: 'meta' })).status, 200);
+  let d = await painel();
+  assert.strictEqual(d.metaEconomia, meta.novaMeta);
+  assert.strictEqual(d.plano.opcao, 'meta');
+  assert.strictEqual((await pedir('POST', '/plano', { opcao: 'meta' })).status, 400, 'um plano por mês');
+  await pedir('DELETE', '/plano');
+  d = await painel();
+  assert.deepStrictEqual([d.metaEconomia, d.plano], [antes.metaEconomia, null]);
+  await pedir('DELETE', `/gastos/${linha}`);
+});
+
+test('a simulação compara com a meta', async () => {
+  const cabe = await pedir('POST', '/simulate', { descricao: 'livro', valor: 50 }), naoCabe = await pedir('POST', '/simulate', { descricao: 'tv', valor: 6000 });
+  assert.strictEqual(cabe.status, 'ok');
+  assert.strictEqual(naoCabe.status, 'danger');
+  perto(naoCabe.previstoAntes - naoCabe.previstoDepois, 6000);
+});
+
+// ─── Fixos e patrimônio ───────────────────────────────────
+
+test('mudar um fixo daqui para frente não mexe nos meses fechados', async () => {
+  const total = async m => (await pedir('GET', `/meses/${m}`)).total;
+  const janeiro = await total('2027-01'), fevereiro = await total('2027-02');
+  const achar = async () => (await pedir('GET', '/recorrentes')).itens.find(r => r.descricao === 'Aluguel');
+  await pedir('PATCH', `/recorrentes/${(await achar()).id}`, { descricao: 'Aluguel', valor: 3200, categoria: 'Moradia', escopo: 'mes' });
+  perto(await total('2027-02'), fevereiro + 200);
+  await pedir('PATCH', `/recorrentes/${(await achar()).id}`, { descricao: 'Aluguel', valor: 3500, categoria: 'Moradia', escopo: 'sempre' });
+  perto(await total('2027-02'), fevereiro + 500);
+  perto(await total('2027-01'), janeiro);
+  await pedir('DELETE', `/recorrentes/${(await achar()).id}`);
+  perto(await total('2027-02'), fevereiro - 3000);
+  perto(await total('2027-01'), janeiro);
+});
+
+test('renomear o parcelado mantém o carro ligado às parcelas', async () => {
+  const r = (await pedir('GET', '/recorrentes')).itens.find(x => x.descricao === 'Carro');
+  await pedir('PATCH', `/recorrentes/${r.id}`, { descricao: 'Carro novo', valor: 1100, categoria: 'Outros', escopo: 'sempre' });
+  const carro = (await painel()).bens.find(b => b.nome === 'Carro');
+  assert.deepStrictEqual([carro.parcelas.pagas, carro.parcelas.valor], [9, 1100]);
+  perto(carro.valor, 19000, 'o que já foi pago não muda');
+  perto(carro.alvo, 19000 + 9 * 1100);
+});
+
+test('atualizar um investimento guarda o histórico', async () => {
+  const f = (await painel()).bens.find(b => b.nome === 'Fundo');
+  await pedir('PATCH', `/bens/${f.id}`, { nome: 'Fundo', valor: 5400 });
+  const d = (await painel()).bens.find(b => b.nome === 'Fundo');
+  assert.strictEqual(d.valor, 5400);
+  assert.deepStrictEqual(d.historico.map(h => [h.data, h.valor]), [['2027-02-10', 5400]]);
+  assert.strictEqual((await pedir('POST', '/bens', { tipo: 'investimento', nome: 'Fundo', valor: 1 })).status, 400);
+});
+
+// ─── Telegram e Carteira ──────────────────────────────────
+
+const botFalso = () => {
+  const enviados = [], editados = [];
+  return { enviados, editados, sendMessage: async (c, texto, o) => { enviados.push({ texto, o }); }, editMessageText: async texto => { editados.push(texto); }, answerCallbackQuery: async () => {} };
+};
+const msg = (text, id) => mock.timers.tick(20) || ({ text, message_id: id, date: Date.parse('2027-02-10T15:00:00Z') / 1000, chat: { id: -100, title: 'Gastos' }, from: { first_name: 'Mariana' } });
+
+test('gasto pelo Telegram entra uma vez, mesmo reenviado, e o botão categoriza', async () => {
+  const bot = require('../services/bot'), b = botFalso();
+  await bot.aoReceberMensagem(b, msg('24,55 café', 10));
+  await bot.aoReceberMensagem(b, msg('24,55 café', 10));
+  const linhas = () => db.q("SELECT * FROM gastos WHERE descricao = 'café'");
+  assert.strictEqual((await linhas()).length, 1);
+  const botao = b.enviados[0].o.reply_markup.inline_keyboard.flat().find(x => x.text === 'Comida fora');
+  await bot.aoTocarBotao(b, { id: '1', data: botao.callback_data, message: { chat: { id: -100 }, message_id: 11, reply_markup: b.enviados[0].o.reply_markup } });
+  const [g] = await linhas();
+  assert.deepStrictEqual([g.categoria, g.quem, g.origem, g.mes], ['Comida fora', 'Mariana', 'telegram', '2027-02']);
+  assert.match(b.editados[0], /24,55 café · Comida fora/);
+});
+
+test('o botão de uma mensagem antiga não mexe em gasto novo', async () => {
+  const bot = require('../services/bot'), b = botFalso();
+  const antes = await db.q('SELECT id, categoria FROM gastos ORDER BY id');
+  await bot.aoTocarBotao(b, { id: '1', data: 'c|583|1', message: { chat: { id: -100 }, message_id: 1 } });
+  assert.deepStrictEqual(await db.q('SELECT id, categoria FROM gastos ORDER BY id'), antes);
+});
+
+test('saldo e compra do vale pelo Telegram', async () => {
+  const bot = require('../services/bot'), b = botFalso();
+  await bot.aoReceberMensagem(b, msg('saldo va 500', 20));
+  await bot.aoReceberMensagem(b, msg('45 mercado va', 21));
+  assert.match(b.enviados[0].texto, /Saldo do vale anotado/);
+  assert.match(b.enviados[1].texto, /Não entra no gasto do mês\. Saldo: R\$ 455,00/);
+});
+
+test('compra da Carteira é gravada mesmo com o Telegram fora do ar', async () => {
+  const compra = { token: 'segredo-de-teste', valor: 'R$ 32,10', estabelecimento: 'Livraria do Vale', quem: 'Mariana', cartao: 'Itaú' };
+  assert.strictEqual((await pedir('POST', '/applepay', { ...compra, token: 'errado' })).status, 404);
+  const r = await pedir('POST', '/applepay', compra);
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual((await pedir('POST', '/applepay', compra)).repetido, true, 'o Atalhos às vezes manda duas vezes');
+  const linhas = await db.q("SELECT * FROM gastos WHERE origem = 'carteira'");
+  assert.strictEqual(linhas.length, 1);
+  assert.deepStrictEqual([linhas[0].valor_c, linhas[0].quem, linhas[0].meio], [3210, 'Mariana', 'cartao'], 'nome de loja com "Vale" continua no cartão');
+  const { pessoas } = await pedir('GET', '/carteira');
+  const mariana = pessoas.find(p => p.nome === 'Mariana');
+  assert.ok(mariana.ultima && mariana.recusada && mariana.ultimaCompra === '2027-02-10');
+  assert.ok(!pessoas.find(p => p.nome === 'Pablo').ultima);
+});
+
+// ─── Cópia na planilha ────────────────────────────────────
+
+test('a cópia cria só as duas abas dela e nunca escreve fórmula', async () => {
+  const { escrever } = require('../services/espelho');
+  await pedir('POST', '/gastos', { valor: '10', descricao: '=SOMA(A1)', categoria: 'Outros', quem: 'Pablo' });
+  const chamadas = [], abas = [{ sheetId: 1, title: 'Extrato', gridProperties: { rowCount: 5000 } }];
+  const api = {
+    get: async () => ({ data: { sheets: abas.map(properties => ({ properties })) } }),
+    batchUpdate: async ({ requestBody: { requests } }) => {
+      chamadas.push(...requests);
+      const replies = requests.map(r => { if (!r.addSheet) return {}; const p = { sheetId: 10 + abas.length, gridProperties: { rowCount: 5 }, title: r.addSheet.properties.title }; abas.push(p); return { addSheet: { properties: p } }; });
+      return { data: { replies } };
+    },
+    values: { batchClear: async a => { chamadas.push({ limpar: a.requestBody.ranges }); }, batchUpdate: async a => { chamadas.push({ escrever: a.requestBody }); } },
+  };
+  await escrever(api);
+  assert.deepStrictEqual(chamadas.filter(c => c.addSheet).map(c => c.addSheet.properties.title), ['DinDin Resumo', 'DinDin Gastos']);
+  assert.ok(chamadas.some(c => c.appendDimension), 'aumenta a aba quando faltam linhas');
+  const limpas = chamadas.find(c => c.limpar).limpar, { data, valueInputOption } = chamadas.find(c => c.escrever).escrever;
+  assert.ok([...limpas, ...data.map(d => d.range)].every(r => r.startsWith("'DinDin ")), 'as outras abas ficam como estão');
+  assert.strictEqual(valueInputOption, 'RAW');
+  assert.ok(!data.flatMap(d => d.values.flat()).some(v => /^[=+]/.test(String(v))));
+  const [resumo, gastos] = data.map(d => d.values), d = await painel();
+  perto(resumo.find(l => l[0] === 'Gasto no mês até agora')[1], d.totalGasto);
+  assert.ok(gastos.some(l => l[2] === 'Livraria do Vale' && l[5] === 'Mariana'));
+  assert.ok(gastos.some(l => l[6] === 'vale'));
+  chamadas.length = 0;
+  await escrever(api);
+  assert.ok(!chamadas.some(c => c.addSheet), 'na segunda vez as abas já existem');
+});

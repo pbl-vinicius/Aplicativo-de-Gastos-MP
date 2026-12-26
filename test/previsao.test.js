@@ -1,0 +1,119 @@
+// Testes das contas do mês, com números inventados e fáceis de conferir de cabeça.
+const test = require('node:test');
+const assert = require('node:assert');
+const P = require('../services/previsao');
+const { limitesDoMes, somarDias } = require('../services/ciclo');
+
+const compra = (data, valor, categoria = 'Comida fora', extra = {}) => ({ data, valor, categoria, descricao: 'compra', secao: 'lancado', ...extra });
+const fixo = (valor, categoria = 'Moradia', secao = 'fixos') => ({ data: '', valor, categoria, descricao: 'fixo', secao });
+// Um mês fechado com a mesma compra todos os dias.
+function mesIgual(mes, valor, categoria) {
+  const { inicio, fim } = limitesDoMes(mes), l = [];
+  for (let d = inicio; d <= fim; d = somarDias(d, 1)) l.push(compra(d, valor, categoria));
+  return { mes, transacoes: l };
+}
+
+test('a compra sai primeiro da provisão da mesma categoria', () => {
+  const linhas = [fixo(400, 'Mercado', 'provisionados'), compra('2027-01-26', 150, 'Mercado')];
+  assert.strictEqual(P.totalDe(linhas), 400);
+  assert.strictEqual(P.totalDe([...linhas, compra('2027-01-27', 300, 'Mercado')]), 450);
+  assert.strictEqual(P.totalDe([...linhas, compra('2027-01-27', 100, 'Lazer')]), 500);
+});
+
+test('parcela antiga não gasta a provisão nem conta como dia a dia', () => {
+  const parcela = compra('2027-01-26', 150, 'Mercado', { descricao: 'Fogão 2/5' });
+  assert.strictEqual(P.totalDe([fixo(400, 'Mercado', 'provisionados'), parcela]), 550);
+  assert.strictEqual(P.doDiaADia(parcela), false);
+});
+
+test('sem histórico, a previsão segue o ritmo do próprio mês', () => {
+  // Fevereiro vai de 25/01 a 21/02: 28 dias. Dez dias a 50 por dia, faltam 18.
+  const compras = Array.from({ length: 10 }, (_, i) => compra(somarDias('2027-01-25', i), 50));
+  const p = P.preverMes({ mes: '2027-02', hoje: '2027-02-03', transacoes: [fixo(3000), ...compras], receita: 6000, meta: 1000 });
+  assert.deepStrictEqual([p.dia, p.totalDias, p.faltam], [10, 28, 18]);
+  assert.strictEqual(p.gastoProjetado, 3000 + 500 + 18 * 50);
+  assert.strictEqual(p.sobraProjetada, 1600);
+  assert.strictEqual(p.folga, 600);
+});
+
+test('no primeiro dia a previsão vem do histórico, não de zero', () => {
+  const p = P.preverMes({ mes: '2027-02', hoje: '2027-01-25', transacoes: [], anteriores: [mesIgual('2027-01', 80)], receita: 6000, meta: 1000 });
+  assert.ok(p.gastoProjetado > 80 * 27 * 0.8 && p.gastoProjetado < 80 * 27, String(p.gastoProjetado));
+});
+
+test('compra grande não vira ritmo diário', () => {
+  const compras = Array.from({ length: 10 }, (_, i) => compra(somarDias('2027-01-25', i), 50));
+  const com = P.preverMes({ mes: '2027-02', hoje: '2027-02-03', transacoes: [...compras, compra('2027-02-01', 2000)], receita: 6000, meta: 1000 });
+  assert.strictEqual(com.gastoProjetado, 500 + 2000 + 18 * 50);
+});
+
+test('saldo por dia desce com as compras e termina no saldo de hoje', () => {
+  const linhas = [fixo(3000), compra('2027-01-25', 100), compra('2027-01-27', 50), compra('2027-02-05', 70, 'Lazer', { descricao: 'Curso 2/3' })];
+  const s = P.saldoPorDia({ mes: '2027-02', hoje: '2027-01-28', transacoes: linhas, receita: 6000, meta: 1000 });
+  assert.strictEqual(s.inicial, 1930);
+  assert.deepStrictEqual(s.dias, [1830, 1830, 1780, 1780]);
+  assert.strictEqual(s.dias[3], 6000 - 1000 - P.totalDe(linhas));
+});
+
+test('o limite da semana não encolhe a cada compra', () => {
+  const base = { mes: '2027-02', hoje: '2027-01-27', receita: 6000, meta: 1000 };
+  const antes = P.limiteDaSemana({ ...base, transacoes: [fixo(2200)] });
+  const depois = P.limiteDaSemana({ ...base, transacoes: [fixo(2200), compra('2027-01-26', 300)] });
+  assert.strictEqual(antes.limite, 700); // 2800 livres em 4 semanas
+  assert.strictEqual(depois.limite, 700);
+  assert.deepStrictEqual([depois.gasto, depois.resta], [300, 400]);
+  assert.deepStrictEqual(depois.saldos, [700, 400, 400]);
+});
+
+test('o vale cai no último dia útil, e uma exceção muda só aquele mês', () => {
+  const cfg = { valor: 900, dia: 'ultimo-util', excecoes: { '2027-06': { valor: 500, data: '2027-06-28' } } };
+  assert.strictEqual(P.creditoDoMes(cfg, '2027-01').data, '2027-01-29'); // 31 é domingo
+  assert.strictEqual(P.creditoDoMes(cfg, '2027-02').data, '2027-02-26'); // 28 é domingo
+  assert.strictEqual(P.creditoDoMes(cfg, '2027-03').data, '2027-03-31');
+  assert.deepStrictEqual(P.creditoDoMes(cfg, '2027-06'), { data: '2027-06-28', valor: 500, normal: 900 });
+  assert.strictEqual(P.creditoDoMes({ valor: 900, dia: 31 }, '2027-02').data, '2027-02-28');
+});
+
+test('o vale avisa quando vai acabar antes do próximo crédito', () => {
+  const cfg = { valor: 900, dia: 'ultimo-util', diaConfirmado: true };
+  const v = P.folegoDoVR(cfg, { leituras: [{ data: '2027-02-10', valor: 300, criado: 1 }], hoje: '2027-02-10', fimDoCiclo: '2027-02-21' });
+  assert.strictEqual(v.porDia, 50); // 600 em 12 dias desde 29/01
+  assert.strictEqual(v.acabaEm, '2027-02-16');
+  assert.strictEqual(v.diasSem, 10);
+  assert.strictEqual(v.estado, 'acaba-antes');
+  const usado = P.folegoDoVR(cfg, { leituras: [{ data: '2027-02-10', valor: 300, criado: 1 }], compras: [{ data: '2027-02-10', valor: 300, criado: 2 }], hoje: '2027-02-10', fimDoCiclo: '2027-02-21' });
+  assert.strictEqual(usado.estado, 'acabou');
+  assert.strictEqual(P.folegoDoVR(null, { hoje: '2027-02-10', fimDoCiclo: '2027-02-21' }), null);
+});
+
+test('crédito menor do vale vira gasto a mais no cartão', () => {
+  const cfg = { valor: 900, dia: 'ultimo-util', excecoes: { '2027-01': { valor: 300 } } };
+  const v = P.folegoDoVR(cfg, { hoje: '2027-01-29', fimDoCiclo: '2027-02-21' });
+  assert.strictEqual(v.reducao.valor, 600);
+  assert.ok(v.reducao.noCiclo > 480 && v.reducao.noCiclo < 540, String(v.reducao.noCiclo)); // 24 dos 28 dias
+});
+
+test('fora da rota aparecem saídas que cobrem o que falta', () => {
+  const previsao = { falta: 400, faltam: 14, sobraProjetada: 600, categorias: [{ nome: 'Comida fora', restante: 700 }, { nome: 'Lazer', restante: 300 }, { nome: 'Moradia', restante: 500 }] };
+  const { situacao, opcoes } = P.acharSaidas({ previsao, meta: 1000, planejadas: [{ id: 1, descricao: 'Mala', valor: 450 }, { id: 2, descricao: 'Sofá', valor: 900 }], metaPara: { nome: 'parcela', valor: 800 } });
+  assert.strictEqual(situacao, 'atencao');
+  assert.deepStrictEqual(opcoes.map(o => o.id), ['cortar', 'adiar', 'meta']);
+  assert.ok(Math.abs(opcoes[0].cobre - 400) < 0.05);
+  assert.ok(!opcoes[0].cortes.some(c => c.categoria === 'Moradia'), 'essencial não entra no corte');
+  assert.deepStrictEqual(opcoes[1].compras.map(c => c.descricao), ['Mala'], 'a menor que resolve sozinha');
+  assert.deepStrictEqual([opcoes[2].novaMeta, opcoes[2].faltaPara], [600, 200]);
+});
+
+test('perto da meta não inventa problema', () => {
+  assert.deepStrictEqual(P.acharSaidas({ previsao: { falta: 40, faltam: 10, sobraProjetada: 960, categorias: [] }, meta: 1000 }).opcoes, []);
+});
+
+test('aprende que a comida sobe depois do dia 15', () => {
+  const meses = ['2026-09', '2026-10', '2026-11', '2026-12'].map(mes => {
+    const m = mesIgual(mes, 10, 'Mercado');
+    m.transacoes.forEach(t => { if (Number(t.data.slice(8)) > 15) t.valor = 60; });
+    return m;
+  });
+  assert.ok(P.aprender(meses).some(a => a.id === 'comida-depois-do-15'));
+  assert.deepStrictEqual(P.aprender([]), []);
+});

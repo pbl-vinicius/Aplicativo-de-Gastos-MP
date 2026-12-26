@@ -218,7 +218,7 @@ test('valor é aceito com ou sem centavos, no começo ou no fim', () => {
   assert.strictEqual(t('café 9'), '9,00 café');
   assert.strictEqual(t('05/12 9 café'), '05/12 9,00 café');
   assert.strictEqual(t('3x 24 tênis #Despesas essenciais'), '3x 24,00 tênis #Despesas essenciais');
-  assert.deepStrictEqual(inbox.lerGasto('3x 24 tênis'), { texto: '3x 24,00 tênis', valor: 24, descricao: 'tênis', parcelas: 3 });
+  assert.deepStrictEqual(inbox.lerGasto('3x 24 tênis'), { texto: '3x 24,00 tênis', valor: 24, descricao: 'tênis', parcelas: 3, data: '', tipo: '' });
   assert.strictEqual(t('9'), null);
   assert.strictEqual(t('oi tudo bem'), null);
   assert.strictEqual(t('Mercado'), null);

@@ -195,7 +195,7 @@ function lerGasto(textoBruto) {
   descricao = descricao.trim();
 
   const texto = [data, parcelas && `${parcelas}x`, valor, descricao, tipo && `#${tipo}`].filter(Boolean).join(' ');
-  return { texto, valor: parseValor(valor), descricao, parcelas: parcelas ? Number(parcelas) : 1 };
+  return { texto, valor: parseValor(valor), descricao, parcelas: parcelas ? Number(parcelas) : 1, data, tipo };
 }
 
 // ─── Categoria ────────────────────────────────────────────

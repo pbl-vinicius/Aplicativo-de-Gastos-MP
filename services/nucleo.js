@@ -1,0 +1,426 @@
+/**
+ * services/nucleo.js
+ * O mês no banco: junta fixos, renda, gastos, VR, plano e patrimônio num só resumo, no mesmo
+ * formato que o app, o chat e os avisos do Telegram já usavam com a planilha.
+ */
+
+const { q, lerConfig, gravarConfig, cent, real } = require('./db');
+const { hojeISO, mesAtual, somarMeses, distanciaMeses, limitesDoMes, nomeCurto, diasEntre } = require('./ciclo');
+const P = require('./previsao');
+
+const HISTORICO = 12;
+
+// ─── Fixos, assinaturas, provisões, parcelas e renda ──────
+
+const valeNoMes = (r, mes) => r.inicio <= mes && (!r.fim || r.fim >= mes);
+const parcelaNoMes = (r, mes) => (r.parcelas ? r.parcela_inicial + distanciaMeses(r.inicio, mes) : null);
+
+function linhasRecorrentes(recorrentes, ajustes, mes) {
+  return recorrentes.filter(r => valeNoMes(r, mes)).map(r => {
+    const n = parcelaNoMes(r, mes);
+    const ajuste = ajustes.get(`${r.id}|${mes}`);
+    return {
+      recorrenteId: r.id, data: '', secao: r.tipo, tipo: r.tipo === 'fixos' ? 'Despesas fixas' : 'Despesas Extras',
+      nome: r.descricao, descricao: n ? `${r.descricao} ${n}/${r.parcelas}` : r.descricao,
+      valor: real(ajuste === undefined ? r.valor_c : ajuste), categoria: r.categoria, ajustado: ajuste !== undefined,
+    };
+  });
+}
+
+async function carregar(mes) {
+  const desde = somarMeses(mes, -(HISTORICO - 1));
+  const [recorrentes, ajustes, gastos, metas] = await Promise.all([
+    q('SELECT * FROM recorrentes ORDER BY id'),
+    q('SELECT * FROM recorrentes_mes'),
+    q('SELECT * FROM gastos WHERE mes BETWEEN $1 AND $2 AND apagado_em IS NULL ORDER BY data NULLS FIRST, id', [desde, mes]),
+    q('SELECT * FROM metas_mes'),
+  ]);
+  const mapaAjustes = new Map(ajustes.map(a => [`${a.recorrente_id}|${a.mes}`, a.valor_c]));
+  const despesas = recorrentes.filter(r => r.tipo !== 'renda'), rendas = recorrentes.filter(r => r.tipo === 'renda');
+  const meses = Array.from({ length: HISTORICO }, (_, i) => somarMeses(desde, i));
+  const porMes = new Map(meses.map(m => [m, []]));
+  const vr = [];
+  gastos.forEach(g => {
+    const t = {
+      id: Number(g.id), data: g.data || '', descricao: g.descricao, valor: real(g.valor_c), categoria: g.categoria, secao: g.secao,
+      quem: g.quem, origem: g.origem, meio: g.meio, evento: g.evento, tipo: g.secao === 'fixos' ? 'Despesas fixas' : 'Despesas Extras',
+    };
+    if (g.meio === 'vr') vr.push({ ...t, mes: g.mes, criado: new Date(g.criado_em).getTime() });
+    else porMes.get(g.mes).push(t);
+  });
+  const metaDe = new Map(metas.map(m => [m.mes, real(m.valor_c)]));
+  return {
+    meses, vr,
+    transacoes: m => [...linhasRecorrentes(despesas, mapaAjustes, m), ...porMes.get(m)],
+    rendas: m => linhasRecorrentes(rendas, mapaAjustes, m),
+    receita: m => P.arred(P.soma(linhasRecorrentes(rendas, mapaAjustes, m), r => r.valor)),
+    meta: (m, padrao) => (metaDe.has(m) ? metaDe.get(m) : padrao),
+  };
+}
+
+function porCategoria(linhas) {
+  const r = {};
+  linhas.forEach(t => { if (t.valor) { const c = P.categoriaDe(t); r[c] = P.arred((r[c] || 0) + t.valor); } });
+  return r;
+}
+
+// ─── Patrimônio ───────────────────────────────────────────
+
+// Pagamentos combinados de uma compra (o apartamento na planta), um por data. No cadastro, uma
+// parcela que se repete vem como { nome, valor, em, vezes }.
+function abrirCronograma(cronograma = []) {
+  return cronograma.flatMap(c => Array.from({ length: c.vezes || 1 }, (_, i) => ({
+    data: somarMeses(c.em.slice(0, 7), i) + c.em.slice(7), nome: c.nome, valor: c.valor, mensal: (c.vezes || 1) > 1, pagaCom: c.pagaCom || '',
+  }))).sort((a, b) => a.data.localeCompare(b.data));
+}
+
+async function patrimonio(mes = mesAtual()) {
+  const hoje = hojeISO();
+  const [bens, recorrentes, historico] = await Promise.all([
+    q('SELECT * FROM bens ORDER BY id'), q("SELECT * FROM recorrentes WHERE tipo <> 'renda'"),
+    q('SELECT * FROM bens_historico ORDER BY data'),
+  ]);
+  return bens.map(b => {
+    const item = {
+      id: b.id, tipo: b.tipo, nome: b.nome, valor: real(b.valor_c), alvo: real(b.alvo_c), atualizadoEm: b.atualizado_em,
+      historico: historico.filter(h => h.bem_id === b.id).map(h => ({ data: h.data, valor: real(h.valor_c) })),
+    };
+    // Compra parcelada: a entrada está em "valor" e as parcelas pagas vêm dos fixos.
+    const partes = b.parcela_de ? recorrentes.filter(r => r.descricao === b.parcela_de && r.parcelas).sort((x, y) => x.inicio.localeCompare(y.inicio)) : [];
+    if (partes.length) {
+      const total = partes[0].parcelas;
+      let pagas = partes[0].parcela_inicial - 1;
+      let valor = pagas * real(partes[0].valor_c);
+      partes.forEach(r => {
+        const ate = r.fim && r.fim < mes ? r.fim : somarMeses(mes, -1);
+        const n = Math.max(0, distanciaMeses(r.inicio, ate) + 1);
+        pagas += n; valor += n * real(r.valor_c);
+      });
+      pagas = Math.min(pagas, total);
+      const ultima = partes[partes.length - 1];
+      item.entrada = item.valor || 0;
+      item.parcelas = { pagas, total, valor: real(ultima.valor_c), ultima: ultima.fim };
+      item.valor = P.arred(item.entrada + valor);
+      if (!item.alvo) item.alvo = P.arred(item.valor + (total - pagas) * real(ultima.valor_c));
+    }
+    // Compra com cronograma: o que venceu depois da última atualização conta como pago.
+    const extra = JSON.parse(b.extra || '{}');
+    if (extra.cronograma) {
+      const datas = abrirCronograma(extra.cronograma);
+      const vencidas = datas.filter(c => c.data > (item.atualizadoEm || '') && c.data < hoje);
+      item.valor = P.arred((item.valor || 0) + P.soma(vencidas, c => c.valor));
+      item.contadas = vencidas.length;
+      item.total = extra.total || null;
+      item.chaves = extra.chaves || null;
+      item.proximos = datas.filter(c => c.data >= hoje);
+    }
+    item.pct = item.alvo > 0 && item.valor != null ? Math.min(100, Math.round(item.valor / item.alvo * 100)) : null;
+    item.dias = item.atualizadoEm ? diasEntre(item.atualizadoEm, hoje) : null;
+    return item;
+  });
+}
+
+async function salvarBem({ id, tipo, nome, valor, alvo }) {
+  const v = valor === '' || valor == null ? null : Number(valor);
+  const a = alvo === '' || alvo == null ? null : Number(alvo);
+  if ((v !== null && !(v >= 0)) || (a !== null && !(a >= 0))) return { ok: false, erro: 'Valor inválido.' };
+  const limpo = String(nome || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  const hoje = hojeISO();
+  let bem;
+  if (id) {
+    [bem] = await q(`UPDATE bens SET nome = COALESCE(NULLIF($2, ''), nome), valor_c = $3, alvo_c = $4, atualizado_em = $5 WHERE id = $1 RETURNING *`,
+      [id, limpo, v === null ? null : cent(v), a === null ? null : cent(a), hoje]);
+    if (!bem) return { ok: false, erro: 'Item não encontrado.' };
+  } else {
+    if (!limpo || !['reserva', 'investimento', 'compra'].includes(tipo)) return { ok: false, erro: 'Faltou o nome.' };
+    [bem] = await q('INSERT INTO bens (tipo, nome, valor_c, alvo_c, atualizado_em) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (nome) DO NOTHING RETURNING *',
+      [tipo, limpo, v === null ? null : cent(v), a === null ? null : cent(a), hoje]);
+    if (!bem) return { ok: false, erro: 'Já existe um item com esse nome.' };
+  }
+  if (v !== null) await q('INSERT INTO bens_historico (bem_id, data, valor_c) VALUES ($1, $2, $3) ON CONFLICT (bem_id, data) DO UPDATE SET valor_c = $3', [bem.id, hoje, cent(v)]);
+  return { ok: true };
+}
+async function apagarBem(id) { await q('DELETE FROM bens WHERE id = $1', [id]); return { ok: true }; }
+
+// ─── Resumo do mês ────────────────────────────────────────
+
+/** Tudo sobre o mês da fatura atual. */
+async function getContextoCompleto() {
+  const mes = mesAtual(), hoje = hojeISO();
+  const { fim } = limitesDoMes(mes);
+  const [dados, ajustes, planejadas, leituras, plano, bens] = await Promise.all([
+    carregar(mes), lerConfig('ajustes', {}),
+    q("SELECT * FROM planejadas WHERE estado = 'aberta' AND mes >= $1 ORDER BY mes, id", [mes]),
+    q('SELECT * FROM vr_saldos ORDER BY data, id'), lerConfig('plano:' + mes), patrimonio(mes),
+  ]);
+  const metaPadrao = ajustes.meta || 0;
+  const brutas = dados.transacoes(mes);
+  const { itens: provisoes, linhas, totalAbatido } = P.aplicarProvisoes(brutas);
+  const receita = dados.receita(mes), metaEconomia = dados.meta(mes, metaPadrao);
+  const totalGasto = P.arred(P.soma(linhas, t => t.valor));
+  const compras = planejadas.map(p => ({ id: p.id, descricao: p.descricao, valor: real(p.valor_c), mes: p.mes }));
+  const planejado = P.soma(compras.filter(p => p.mes === mes), p => p.valor);
+
+  const vr = P.folegoDoVR(ajustes.vr, {
+    hoje, fimDoCiclo: fim,
+    leituras: leituras.map(l => ({ data: l.data, valor: real(l.valor_c), criado: new Date(l.criado_em).getTime() })),
+    compras: dados.vr.map(c => ({ data: c.data, valor: c.valor, criado: c.criado })),
+  });
+  const fechados = dados.meses.slice(0, -1).map(m => ({ mes: m, transacoes: dados.transacoes(m) }));
+  const previsao = P.preverMes({
+    mes, hoje, transacoes: brutas, anteriores: fechados.slice(-3), receita, meta: metaEconomia, planejado,
+    extraVR: vr && vr.reducao ? vr.reducao.noCiclo : 0,
+  });
+  const semana = P.limiteDaSemana({ mes, hoje, transacoes: brutas, receita, meta: metaEconomia, planejado });
+  const saidas = P.acharSaidas({ previsao, meta: metaEconomia, planejadas: compras.filter(p => p.mes === mes), metaPara: ajustes.metaPara });
+
+  const historico = {}, categoriasHistorico = {};
+  dados.meses.forEach(m => {
+    const l = P.aplicarProvisoes(dados.transacoes(m)).linhas;
+    const total = P.arred(P.soma(l, t => t.valor)), rec = dados.receita(m), nome = nomeCurto(m);
+    if (!rec && !total) return;
+    historico[nome] = { receita: rec, totalGasto: total, balanco: P.arred(rec - total) };
+    Object.entries(porCategoria(l)).forEach(([c, v]) => { (categoriasHistorico[c] = categoriasHistorico[c] || {})[nome] = v; });
+  });
+
+  const secao = s => P.arred(P.soma(linhas.filter(t => t.secao === s), t => t.valor));
+  const saldoRestante = P.arred(receita - metaEconomia - totalGasto - planejado);
+  return {
+    noBanco: true, mes, mesAtual: nomeCurto(mes), dataConsulta: new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }),
+    receita, rendas: dados.rendas(mes).map(r => ({ nome: r.descricao, valor: r.valor })),
+    totalGasto, metaEconomia, metaPara: ajustes.metaPara || null, saldoRestante, balanco: P.arred(receita - totalGasto), planejado: P.arred(planejado),
+    despesasFixas: secao('fixos'), despesasEssenciais: P.arred(secao('assinaturas') + secao('parcelado')),
+    despesasExtras: P.arred(secao('lancado') + secao('provisionados')),
+    provisoes: { itens: provisoes, totalAbatido, descontadoNaPlanilha: totalAbatido },
+    categorias: porCategoria(linhas), categoriasHistorico, historico,
+    transacoes: linhas.filter(t => t.valor !== 0),
+    previsao, semana, vr, saidas,
+    saldos: P.saldoPorDia({ mes, hoje, transacoes: brutas, receita, meta: metaEconomia, planejado }),
+    plano: acompanharPlano(plano, brutas, hoje, fim, previsao), planejadas: compras,
+    aprendizados: P.aprender(fechados.slice(-5)), bens,
+    comprasVR: dados.vr.filter(c => c.mes === mes),
+  };
+}
+
+/** Lançamentos de um mês "AAAA-MM", para comparar com o atual. */
+async function transacoesDoMes(mes) {
+  return (await carregar(mes)).transacoes(mes);
+}
+
+/** Um mês inteiro para a cópia na planilha: receita, meta, linhas (sem VR) e compras no VR. */
+async function mesDoBanco(mes) {
+  const [dados, ajustes] = await Promise.all([carregar(mes), lerConfig('ajustes', {})]);
+  return { mes, receita: dados.receita(mes), meta: dados.meta(mes, ajustes.meta || 0), linhas: dados.transacoes(mes), vr: dados.vr.filter(c => c.mes === mes) };
+}
+
+// ─── Plano do mês ─────────────────────────────────────────
+
+// Compara o que foi gasto desde que o plano começou com o teto de cada categoria.
+function acompanharPlano(plano, transacoes, hoje, fim, previsao) {
+  if (!plano) return null;
+  const totalDias = Math.max(1, diasEntre(plano.desde, fim));
+  const passados = Math.max(0, diasEntre(plano.desde, hoje));
+  const cortes = (plano.cortes || []).map(c => {
+    const gasto = P.arred(P.soma(transacoes.filter(t => P.doDiaADia(t) && t.data > plano.desde && P.categoriaDe(t) === c.categoria), t => t.valor));
+    const esperado = c.teto * passados / totalDias;
+    return { ...c, gasto, resta: P.arred(c.teto - gasto), estado: gasto > c.teto ? 'bad' : gasto > esperado * 1.1 + 20 ? 'warn' : 'ok' };
+  });
+  // Quanto sobra no fim se cada categoria do plano parar no teto dela.
+  const alivio = P.soma(cortes, c => {
+    const restante = (previsao.categorias.find(x => x.nome === c.categoria) || { restante: 0 }).restante;
+    return Math.max(0, restante - Math.max(0, c.resta));
+  });
+  return { ...plano, cortes, passados, totalDias, sobra: P.arred(previsao.sobraProjetada + alivio) };
+}
+
+/** Aplica uma das saídas sugeridas. Guarda o que mudou para dar para desfazer. */
+async function aplicarPlano(opcaoId) {
+  const ctx = await getContextoCompleto();
+  if (ctx.plano) return { ok: false, erro: 'Já existe um plano neste mês. Desfaça antes de escolher outro.' };
+  const opcao = ctx.saidas.opcoes.find(o => o.id === opcaoId);
+  if (!opcao) return { ok: false, erro: 'Essa saída não vale mais para o mês. Atualize a tela.' };
+  const plano = { opcao: opcaoId, titulo: opcao.titulo, desde: hojeISO(), falta: ctx.saidas.falta, cobre: opcao.cobre };
+  if (opcaoId === 'cortar') plano.cortes = opcao.cortes;
+  if (opcaoId === 'adiar') {
+    plano.compras = opcao.compras;
+    for (const c of opcao.compras) await q('UPDATE planejadas SET mes = $2 WHERE id = $1', [c.id, somarMeses(ctx.mes, 1)]);
+  }
+  if (opcaoId === 'meta') {
+    plano.metaAnterior = ctx.metaEconomia; plano.novaMeta = opcao.novaMeta;
+    await q('INSERT INTO metas_mes (mes, valor_c) VALUES ($1, $2) ON CONFLICT (mes) DO UPDATE SET valor_c = $2', [ctx.mes, cent(opcao.novaMeta)]);
+  }
+  await gravarConfig('plano:' + ctx.mes, plano);
+  return { ok: true };
+}
+
+async function desfazerPlano() {
+  const mes = mesAtual(), plano = await lerConfig('plano:' + mes);
+  if (!plano) return { ok: true };
+  for (const c of plano.compras || []) await q("UPDATE planejadas SET mes = $2 WHERE id = $1 AND estado = 'aberta'", [c.id, mes]);
+  if (plano.metaAnterior != null) await q('UPDATE metas_mes SET valor_c = $2 WHERE mes = $1', [mes, cent(plano.metaAnterior)]);
+  await gravarConfig('plano:' + mes, null);
+  return { ok: true };
+}
+
+// ─── Compras planejadas ───────────────────────────────────
+
+async function criarPlanejada({ descricao, valor, mes }) {
+  const d = String(descricao || '').replace(/\s+/g, ' ').trim().slice(0, 60), v = Number(valor);
+  if (!d || !(v > 0)) return { ok: false, erro: 'Faltou o nome ou o valor.' };
+  await q('INSERT INTO planejadas (descricao, valor_c, mes) VALUES ($1, $2, $3)', [d, cent(v), /^\d{4}-\d{2}$/.test(mes || '') && mes >= mesAtual() ? mes : mesAtual()]);
+  return { ok: true };
+}
+async function mudarPlanejada(id, { acao }) {
+  if (acao === 'feita') await q("UPDATE planejadas SET estado = 'feita' WHERE id = $1", [id]);
+  else if (acao === 'adiar') {
+    const [p] = await q('SELECT mes FROM planejadas WHERE id = $1', [id]);
+    if (p) await q('UPDATE planejadas SET mes = $2 WHERE id = $1', [id, somarMeses(p.mes, 1)]);
+  } else if (acao === 'apagar') await q('DELETE FROM planejadas WHERE id = $1', [id]);
+  else return { ok: false, erro: 'Ação desconhecida.' };
+  return { ok: true };
+}
+
+// ─── VR ───────────────────────────────────────────────────
+
+async function informarSaldoVR(valor) {
+  const v = Number(valor);
+  if (!Number.isFinite(v) || v < 0) return { ok: false, erro: 'Valor inválido.' };
+  await q('INSERT INTO vr_saldos (data, valor_c) VALUES ($1, $2)', [hojeISO(), cent(v)]);
+  return { ok: true };
+}
+/** Muda o valor e o dia do vale. "mes" com valorDoMes e dataDoMes mexe só no crédito daquele mês. */
+async function mudarVR({ valor, dia, mes, valorDoMes, dataDoMes }) {
+  const ajustes = await lerConfig('ajustes', {});
+  const vr = { nome: 'Vale', excecoes: {}, ...(ajustes.vr || {}) };
+  if (valor !== undefined) {
+    if (!(Number(valor) >= 0)) return { ok: false, erro: 'Valor inválido.' };
+    vr.valor = Number(valor);
+  }
+  if (dia !== undefined) {
+    const d = dia === 'ultimo-util' ? dia : Number(dia);
+    if (d !== dia && (!Number.isInteger(d) || d < 1 || d > 31)) return { ok: false, erro: 'O dia vai de 1 a 31.' };
+    vr.dia = d; vr.diaConfirmado = true;
+  }
+  if (/^\d{4}-\d{2}$/.test(mes || '')) {
+    const semExcecao = P.creditoDoMes({ ...vr, excecoes: {} }, mes);
+    const v = valorDoMes == null || valorDoMes === '' ? semExcecao.valor : Number(valorDoMes);
+    const data = dataDoMes || semExcecao.data;
+    if (!(v >= 0)) return { ok: false, erro: 'Valor inválido.' };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || data.slice(0, 7) !== mes) return { ok: false, erro: 'A data precisa ser do mesmo mês.' };
+    vr.excecoes = { ...vr.excecoes };
+    if (v === semExcecao.valor && data === semExcecao.data) delete vr.excecoes[mes];
+    else vr.excecoes[mes] = { valor: v, data };
+  }
+  await gravarConfig('ajustes', { ...ajustes, vr });
+  return { ok: true };
+}
+
+// ─── Fixos e renda ────────────────────────────────────────
+
+async function listarRecorrentes(mes = mesAtual()) {
+  const [linhas, ajustes] = await Promise.all([
+    q('SELECT * FROM recorrentes WHERE fim IS NULL OR fim >= $1 ORDER BY tipo, inicio, valor_c DESC', [mes]),
+    q('SELECT * FROM recorrentes_mes WHERE mes = $1', [mes]),
+  ]);
+  const ajuste = new Map(ajustes.map(a => [a.recorrente_id, a.valor_c]));
+  return linhas.map(r => ({
+    id: r.id, tipo: r.tipo, descricao: r.descricao, valor: real(r.valor_c), categoria: r.categoria, inicio: r.inicio, fim: r.fim,
+    parcela: r.inicio <= mes ? parcelaNoMes(r, mes) : null, parcelas: r.parcelas,
+    valorNoMes: ajuste.has(r.id) ? real(ajuste.get(r.id)) : null, futuro: r.inicio > mes,
+  }));
+}
+
+const TIPOS = ['fixos', 'assinaturas', 'provisionados', 'parcelado', 'renda'];
+
+/**
+ * Cria ou muda um fixo. Mudar "daqui para frente" encerra o antigo no mês passado e abre
+ * outro, para os meses já fechados não mudarem. escopo "mes" vale só para o mês atual.
+ */
+async function salvarRecorrente({ id, tipo, descricao, valor, categoria, fim, escopo, parcelas, parcelaAtual }) {
+  const mes = mesAtual(), v = Number(valor);
+  if (!Number.isFinite(v) || v < 0) return { ok: false, erro: 'Valor inválido.' };
+  const nome = String(descricao || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const ultimo = fim === '' || fim == null ? null : fim;
+  if (ultimo && (!/^\d{4}-\d{2}$/.test(ultimo) || ultimo < mes)) return { ok: false, erro: 'O último mês precisa ser deste mês em diante.' };
+  const cat = String(categoria || '').trim();
+  if (cat && !(await q('SELECT 1 FROM categorias WHERE nome = $1', [cat])).length) return { ok: false, erro: 'Categoria não encontrada.' };
+
+  if (id) {
+    const [r] = await q('SELECT * FROM recorrentes WHERE id = $1', [id]);
+    if (!r) return { ok: false, erro: 'Item não encontrado.' };
+    if (escopo === 'mes') {
+      await q('INSERT INTO recorrentes_mes (recorrente_id, mes, valor_c) VALUES ($1, $2, $3) ON CONFLICT (recorrente_id, mes) DO UPDATE SET valor_c = $3', [id, mes, cent(v)]);
+      return { ok: true };
+    }
+    // Parcelado: o fim vem do número de parcelas, não do formulário.
+    const novoFim = r.parcelas ? r.fim : fim === undefined ? r.fim : ultimo;
+    if (r.inicio < mes && cent(v) !== r.valor_c) {
+      await q('UPDATE recorrentes SET fim = $2 WHERE id = $1', [id, somarMeses(mes, -1)]);
+      await q(`INSERT INTO recorrentes (tipo, descricao, valor_c, categoria, inicio, fim, parcela_inicial, parcelas) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [r.tipo, nome || r.descricao, cent(v), cat || r.categoria, mes, novoFim, parcelaNoMes(r, mes), r.parcelas]);
+    } else {
+      await q('UPDATE recorrentes SET descricao = $2, valor_c = $3, categoria = $4, fim = $5 WHERE id = $1', [id, nome || r.descricao, cent(v), cat || r.categoria, novoFim]);
+      await q('DELETE FROM recorrentes_mes WHERE recorrente_id = $1 AND mes = $2', [id, mes]);
+    }
+    if (nome && nome !== r.descricao && r.parcelas) { // o carro e a casa acham as parcelas pelo nome
+      await q('UPDATE recorrentes SET descricao = $2 WHERE descricao = $1 AND parcelas = $3', [r.descricao, nome, r.parcelas]);
+      await q('UPDATE bens SET parcela_de = $2 WHERE parcela_de = $1', [r.descricao, nome]);
+    }
+    return { ok: true };
+  }
+
+  if (!nome || !TIPOS.includes(tipo)) return { ok: false, erro: 'Faltou o nome.' };
+  const total = Number(parcelas) || null, atual = Number(parcelaAtual) || 1;
+  if (tipo === 'parcelado' && (!Number.isInteger(total) || total < 1 || total > 420 || atual > total)) return { ok: false, erro: 'Confira o número de parcelas.' };
+  const n = tipo === 'parcelado' ? total : null;
+  await q('INSERT INTO recorrentes (tipo, descricao, valor_c, categoria, inicio, fim, parcela_inicial, parcelas) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
+    [tipo, nome, cent(v), cat, mes, n ? somarMeses(mes, n - atual) : ultimo, n ? atual : null, n]);
+  return { ok: true };
+}
+
+// Encerra no mês passado: os meses fechados continuam como estavam.
+async function encerrarRecorrente(id) {
+  const mes = mesAtual();
+  const [r] = await q('SELECT * FROM recorrentes WHERE id = $1', [id]);
+  if (!r) return { ok: false, erro: 'Item não encontrado.' };
+  if (r.inicio >= mes) await q('DELETE FROM recorrentes WHERE id = $1', [id]);
+  else await q('UPDATE recorrentes SET fim = $2 WHERE id = $1', [id, somarMeses(mes, -1)]);
+  return { ok: true };
+}
+
+// ─── Limites por categoria ────────────────────────────────
+
+async function getMetas() {
+  return Object.fromEntries((await q('SELECT * FROM limites')).map(l => [l.categoria, l.valor]));
+}
+async function setMeta(categoria, valor) {
+  if (!(valor > 0)) return deleteMeta(categoria);
+  await q('INSERT INTO limites (categoria, valor) VALUES ($1, $2) ON CONFLICT (categoria) DO UPDATE SET valor = $2', [categoria, Math.round(valor)]);
+  return getMetas();
+}
+async function deleteMeta(categoria) {
+  await q('DELETE FROM limites WHERE categoria = $1', [categoria]);
+  return getMetas();
+}
+
+// ─── Sinal de vida da Carteira ────────────────────────────
+// Guarda quando cada iPhone chamou o app pela última vez, para saber se a automação parou.
+async function anotarCarteira(quem, ok) {
+  const nome = ['Pablo', 'Mariana'].find(n => n.toLowerCase() === String(quem || '').trim().toLowerCase());
+  if (!nome) return;
+  const c = await lerConfig('carteira', {});
+  c[nome] = { ...(c[nome] || {}), [ok ? 'ultima' : 'recusada']: new Date().toISOString() };
+  await gravarConfig('carteira', c);
+}
+async function estadoCarteira() {
+  const [c, ultimas] = await Promise.all([
+    lerConfig('carteira', {}), q("SELECT quem, MAX(data) AS data FROM gastos WHERE origem = 'carteira' AND apagado_em IS NULL GROUP BY quem"),
+  ]);
+  return ['Pablo', 'Mariana'].map(nome => ({ nome, ...(c[nome] || {}), ultimaCompra: (ultimas.find(u => u.quem === nome) || {}).data || null }));
+}
+
+module.exports = {
+  getContextoCompleto, transacoesDoMes, mesDoBanco, patrimonio, salvarBem, apagarBem,
+  aplicarPlano, desfazerPlano, criarPlanejada, mudarPlanejada, informarSaldoVR, mudarVR,
+  listarRecorrentes, salvarRecorrente, encerrarRecorrente, getMetas, setMeta, deleteMeta, anotarCarteira, estadoCarteira,
+};

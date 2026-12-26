@@ -1,5 +1,7 @@
 // Testa as rotas de ponta a ponta, com a planilha trocada por dados de mentira.
 const test = require('node:test');
+// As compras inventadas são de dezembro de 2026: o relógio para nesse mês.
+test.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-10T15:00:00Z') });
 const assert = require('node:assert');
 const http = require('node:http');
 const express = require('express');

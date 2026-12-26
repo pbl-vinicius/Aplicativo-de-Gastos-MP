@@ -1,0 +1,1028 @@
+const DIA = 86400000;
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const CURTOS = MESES.map(m => m.slice(0, 3));
+const fmt = n => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmt0 = n => Math.round(Number(n || 0)).toLocaleString('pt-BR');
+const brl = n => (n < 0 ? '-' : '') + 'R$\u00a0' + fmt(Math.abs(n));
+const brl0 = n => (Math.round(n) < 0 ? '-' : '') + 'R$\u00a0' + fmt0(Math.abs(n));
+const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const $ = id => document.getElementById(id);
+const dm = iso => Number(iso.slice(8, 10)) + ' ' + CURTOS[Number(iso.slice(5, 7)) - 1];
+const nomeMes = chave => MESES[Number(chave.slice(5, 7)) - 1];
+const mesAno = chave => nomeMes(chave) + ' de ' + chave.slice(0, 4);
+const somarMeses = (chave, n) => new Date(Date.UTC(+chave.slice(0, 4), +chave.slice(5, 7) - 1 + n, 1)).toISOString().slice(0, 7);
+const hojeISO = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const plural = (n, um, varios) => n + ' ' + (n === 1 ? um : varios);
+// "1.932,50", "1932,5" e "1.932" viram número; vazio vira null.
+function lerValor(txt) {
+  let s = String(txt == null ? '' : txt).replace(/[^\d.,]/g, '');
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  const n = parseFloat(s);
+  return Number.isFinite(n) ? n : null;
+}
+const paraCampo = n => (n == null ? '' : Number(n).toLocaleString('pt-BR', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 }));
+
+let dados = null;          // resposta de /api/dashboard
+let calc = null;           // números para os gráficos do mês atual
+let doMes = null;          // lançamentos do mês atual, prontos para mostrar
+let vista = null;          // mês aberto na aba Gastos (o atual ou um passado)
+let limites = {};
+let categoriasLista = [];
+let abaAtual = 'home';
+let telaAtual = null;      // tela interna aberta: { id, titulo, arg, antes }
+const porId = new Map();   // lançamentos já mostrados, para abrir a edição
+
+async function api(caminho, metodo = 'GET', corpo) {
+  let res;
+  try { res = await fetch('/api' + caminho, { method: metodo, ...(corpo ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) } : {}) }); }
+  catch { throw new Error('Sem conexão. Tente de novo.'); }
+  const r = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(r.error || 'Não deu certo. Tente de novo.');
+  return r;
+}
+
+// ── Ícones ───────────────────────────────────────────
+const ic = nome => `<svg class="ic" aria-hidden="true"><use href="/icones.svg#i-${nome}"/></svg>`;
+const SETA = ic('caret-right');
+const APARENCIA = {
+  'moradia': 'house-line', 'serviços básicos': 'lightning', 'casa': 'armchair',
+  'comida fora': 'fork-knife', 'mercado': 'shopping-cart-simple',
+  'carro (gasolina/estac/pedágio)': 'gas-pump', 'transporte por app': 'taxi', 'viagens': 'airplane-tilt',
+  'médicos': 'first-aid-kit', 'remédios': 'pill', 'beleza': 'scissors', 'academia': 'barbell',
+  'presentes': 'gift', 'ajuda ong': 'hand-heart', 'ajuda família': 'users-three', 'pets': 'paw-print',
+  'assinaturas': 'arrows-clockwise', 'estudos': 'graduation-cap', 'trabalho': 'briefcase',
+  'compra varejo': 'tote-simple', 'lazer': 'confetti',
+  'outros': 'dots-three', 'outras': 'dots-three', 'sem categoria': 'question',
+};
+const aparencia = categoria => APARENCIA[String(categoria || 'sem categoria').toLowerCase()] || 'tag';
+const bola = (icone, extra = '') => `<span class="bola">${extra}${ic(icone)}</span>`;
+// Anel fino em volta do ícone: quanto já foi.
+const anel = pct => `<svg class="anel" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22.75" pathLength="100" stroke-dasharray="${Math.max(0, Math.min(100, pct))} 200"/></svg>`;
+// "Carro (gasolina/estac/pedágio)" cabe na tela como "Carro".
+const curta = nome => String(nome || '').replace(/ \(.*\)$/, '');
+function aparenciaDoBem(b) {
+  const n = b.nome.toLowerCase(), tem = r => r.test(n);
+  if (b.tipo === 'reserva') return 'umbrella-simple';
+  if (tem(/casa|apart|im[oó]vel/)) return 'house-simple';
+  if (tem(/carro|moto/)) return 'car-profile';
+  if (tem(/coinbase|bitcoin|cripto/)) return 'currency-btc';
+  if (tem(/caixinha|poupan/)) return 'piggy-bank';
+  if (tem(/etf|a[cç][oõ]es|fundo/)) return 'chart-line-up';
+  if (b.tipo === 'investimento') return tem(/pago|cdb|renda/) ? 'hand-coins' : 'coins';
+  return 'flag';
+}
+
+// ── Navegação ────────────────────────────────────────────────
+const TELAS = {
+  home: () => renderHome(), gastos: () => renderGastos(), metas: () => renderMetas(), investir: () => renderInvestir(),
+  lista: () => renderLista(), plano: () => renderPlano(), limites: () => renderLimites(), bem: () => renderBem(), ajustes: () => renderAjustes(),
+  categorias: () => carregarCategorias(), pendencias: () => atualizarSino(),
+};
+function mostrar(id) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'view-' + id));
+  $('view-' + id).scrollTop = 0;
+  document.querySelector('.app').dataset.tela = id;
+  desenharTopo();
+}
+function goMain(id) {
+  if (id === abaAtual && !telaAtual && dados) return $('view-' + id).scrollTo({ top: 0, behavior: 'smooth' }); // tocar de novo volta ao começo
+  abaAtual = id; telaAtual = null;
+  document.querySelectorAll('.tab').forEach(b => { b.classList.toggle('on', b.dataset.tab === id); b.setAttribute('aria-current', b.dataset.tab === id ? 'page' : 'false'); });
+  mostrar(id);
+  desenhar();
+}
+function openSub(id, titulo, arg) {
+  telaAtual = { id, titulo, arg, antes: telaAtual, rolagem: document.querySelector('.panel.active').scrollTop };
+  mostrar(id);
+  desenhar();
+}
+// Volta para o mesmo ponto da tela de onde saiu.
+async function goBack() {
+  const { antes, rolagem } = telaAtual, id = antes ? antes.id : abaAtual;
+  telaAtual = antes;
+  mostrar(id);
+  await desenhar();
+  $('view-' + id).scrollTop = rolagem;
+}
+function desenharTopo() {
+  const sub = Boolean(telaAtual);
+  $('topo-esq').innerHTML = sub ? `<button class="redondo" onclick="goBack()" aria-label="Voltar">${ic('arrow-left')}</button>`
+    : `<button class="foto" onclick="openSub('mais','Mais')" aria-label="Mais: chat, simulação, categorias e ajustes"><img src="/icons/fotos.png" alt=""/></button>`;
+  $('topo-dir').innerHTML = sub ? '' : `<button class="redondo" onclick="openSub('pendencias','Para conferir')" aria-label="Para conferir">${ic('bell')}${nPend + nAvisos ? '<i></i>' : ''}</button>`;
+}
+
+// Desenha a tela aberta. "de novo" busca os números outra vez, sem apagar o que está na tela.
+async function desenhar(deNovo) {
+  const id = telaAtual ? telaAtual.id : abaAtual, alvo = $(id + '-body');
+  if (!dados && alvo) alvo.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+  try {
+    const primeira = !dados;
+    await buscarDados(deNovo);
+    if (primeira || deNovo) conferir();
+    if (TELAS[id] && (telaAtual ? telaAtual.id : abaAtual) === id) await TELAS[id]();
+  } catch (e) {
+    if (alvo) alvo.innerHTML = `<div class="loading"><span class="erro">${esc(e.message)}</span><button class="chip" onclick="desenhar(true)">Tentar de novo</button></div>`;
+  }
+}
+
+
+let toastTimer;
+function toast(msg, desfazer) {
+  const t = $('toast');
+  t.textContent = msg;
+  if (desfazer) {
+    const b = document.createElement('button');
+    b.textContent = 'Desfazer';
+    b.onclick = async () => { t.classList.remove('on'); try { await desfazer(); await desenhar(true); toast('Desfeito'); } catch (e) { toast(e.message); } };
+    t.append(b);
+  }
+  t.classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), desfazer ? 7000 : 3500);
+}
+
+// ── Dados ────────────────────────────────────────────────────
+let carregando = null;
+function buscarDados(deNovo) {
+  if (dados && !deNovo) return Promise.resolve(dados);
+  if (!carregando || deNovo) {
+    const pedido = (async () => {
+      const [d, m] = await Promise.all([api('/dashboard'), api('/metas').catch(() => limites)]);
+      dados = d; limites = m;
+      calc = calcular(d);
+      doMes = montarVista({ mes: d.mesChave, transacoes: d.transacoes, vr: d.comprasVR, total: d.totalGasto }, true);
+      if (!vista || vista.atual) vista = doMes;
+      return dados;
+    })();
+    carregando = pedido;
+    pedido.catch(() => {}).finally(() => { if (carregando === pedido) carregando = null; });
+  }
+  return carregando;
+}
+async function categorias() {
+  if (!categoriasLista.length) categoriasLista = (await api('/categorias')).categorias || [];
+  return categoriasLista;
+}
+const opcoesCategoria = (atual, vazio) => `<option value="">${vazio}</option>` + categoriasLista.map(c => `<option value="${esc(c)}"${c === atual ? ' selected' : ''}>${esc(c)}</option>`).join('');
+
+// Um mês pronto para a aba Gastos.
+function montarVista({ mes, transacoes, vr, total }, atual) {
+  const tx = transacoes.filter(t => t.valor).map(t => ({ ...t, categoria: String(t.categoria || '').trim() || 'Sem categoria' }));
+  // Do mais novo para o mais antigo; depois o que ainda vai cair (parcelas) e o que é de todo mês.
+  const hoje = hojeISO(), ordem = t => (!t.data ? 2 : t.data > hoje ? 1 : 0);
+  const comVR = [...tx, ...vr].sort((a, b) => ordem(a) - ordem(b) || (ordem(a) === 1 ? a.data.localeCompare(b.data) : (b.data || '').localeCompare(a.data || '')) || (b.id || 0) - (a.id || 0));
+  comVR.forEach(t => { if (t.id) porId.set(t.id, t); });
+  const soma = {}, eventos = {};
+  tx.forEach(t => { soma[t.categoria] = (soma[t.categoria] || 0) + t.valor; if (t.evento) eventos[t.evento] = (eventos[t.evento] || 0) + t.valor; });
+  const ordenado = Object.entries(soma).map(([nome, valor]) => ({ nome, valor })).sort((a, b) => b.valor - a.valor);
+  const cats = ordenado.filter(c => c.valor > 0);
+  return {
+    mes, atual, total, tx, lista: comVR, cats, positivos: cats.reduce((s, c) => s + c.valor, 0),
+    eventos: Object.entries(eventos).map(([nome, valor]) => ({ nome, valor })).sort((a, b) => b.valor - a.valor),
+    totalVR: vr.reduce((s, t) => s + t.valor, 0), nVR: vr.length,
+  };
+}
+
+// ── Peças das telas ──────────────────────────────────────────
+const maiuscula = t => t.charAt(0).toUpperCase() + t.slice(1);
+const selo = (texto, tipo = '') => `<span class="selo ${tipo}">${texto}</span>`;
+// Título, o número que manda na tela e uma linha de explicação.
+const heroi = (titulo, valor, legenda = '', classe = valor.length > 9 ? 'longo' : '') => `<header class="heroi"><h1>${titulo}</h1><div class="heroi-v ${classe}">${valor}</div>${legenda ? `<p class="heroi-l">${legenda}</p>` : ''}</header>`;
+const bloco = (titulo, corpo, lado = '', acao = '') => `<section class="bloco">${acao ? `<button class="bloco-t" onclick="${acao}"><h2 class="bloco-t" style="margin:0;width:auto">${titulo}</h2>${SETA}</button>` : `<h2 class="bloco-t">${titulo}${lado}</h2>`}${corpo}</section>`;
+const aoLado = texto => `<span class="lado">${texto}</span>`;
+const mais = (acao, rotulo) => `<button class="lado" onclick="${acao}" aria-label="${rotulo}">${ic('plus')}</button>`;
+const medidor = (pct, tipo = '') => `<span class="medidor" style="display:block" role="img" aria-label="${Math.round(pct)}%"><i class="${tipo}" style="width:${Math.max(0, Math.min(100, pct))}%${pct > 0 ? '' : ';min-width:0'}"></i></span>`;
+// Linha de lista: ícone, nome, detalhe e valor. Com ação vira botão.
+function linha({ cara, extra = '', nome, sub, valor = '', abaixo, acao, seta, classe = '', solto }) {
+  const s = solto ? ' solto' : '';
+  const corpo = `${cara ? bola(cara, extra) : ''}<div class="meio"><div class="n${s}">${nome}</div>${sub ? `<div class="s${s}">${sub}</div>` : ''}</div>${valor === '' ? '' : `<div class="v">${valor}${abaixo ? `<small>${abaixo}</small>` : ''}</div>`}${seta ? SETA : ''}`;
+  return acao ? `<button class="linha ${classe}" onclick="${acao}">${corpo}</button>` : `<div class="linha ${classe}">${corpo}</div>`;
+}
+const conta = (nome, valor, sub, classe = '') => linha({ nome, valor, sub, classe: 'curta ' + classe, solto: true });
+function linhaGasto(t, comDia = true) {
+  const dia = comDia && t.data ? nomeDoDia(t.data, true) : '';
+  const sub = [t.meio === 'vr' ? 'Pago com o vale' : curta(t.categoria), dia === 'hoje' ? '' : dia, t.quem === 'Mariana' ? t.quem : '', t.evento].filter(Boolean).map(esc).join(', ');
+  return linha({ cara: aparencia(t.categoria), nome: esc(maiuscula(String(t.descricao || ''))), sub, valor: brl(t.valor), acao: t.id ? `abrirEdicao(${t.id})` : `abrirRecorrente(${t.recorrenteId})` });
+}
+// Compras separadas por dia.
+const SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+function nomeDoDia(iso, curto) {
+  if (!iso) return 'Todo mês';
+  if (iso > hojeISO()) return curto ? dm(iso) : 'Ainda vai cair';
+  const dif = Math.round((Date.parse(hojeISO()) - Date.parse(iso)) / DIA);
+  if (dif < 2) return maiuscula(['hoje', 'ontem'][dif]).replace(/^./, c => curto ? c.toLowerCase() : c);
+  return curto ? dm(iso) : `${maiuscula(SEMANA[new Date(iso + 'T00:00:00Z').getUTCDay()])}, ${dm(iso)}`;
+}
+function porDia(itens) {
+  const grupos = [];
+  itens.forEach(t => { const dia = nomeDoDia(t.data); if (!grupos.length || grupos.at(-1).dia !== dia) grupos.push({ dia, itens: [] }); grupos.at(-1).itens.push(t); });
+  return grupos.map(g => `<div class="dia">${g.dia}</div>${g.itens.map(t => linhaGasto(t, g.dia === 'Ainda vai cair')).join('')}`).join('');
+}
+
+// ── Início ───────────────────────────────────────────────────
+// Quanto dá para gastar hoje: o que resta da semana, dividido pelos dias que faltam, menos o que já saiu hoje.
+function contaDeHoje() {
+  const s = dados.semana, n = s.saldos.length;
+  const saiu = (n > 1 ? s.saldos[n - 2] : s.limite) - s.saldos[n - 1];
+  return { saiu, livre: (s.resta + saiu) / s.faltam - saiu };
+}
+const foraDaRota = () => !dados.plano && dados.saidas.opcoes.length > 0;
+// Só aparece quando há o que decidir: o mês saiu da rota ou um plano está valendo.
+function avisoDoMes() {
+  const d = dados, abre = `onclick="openSub('plano','Plano do mês')"`;
+  if (d.plano) return `<button class="aviso" ${abre}><span><b>Plano em curso</b>${d.plano.cortes.length ? `sobram ${brl0(d.plano.sobra)} se seguir` : esc(d.plano.titulo)}</span><em>Ver</em></button>`;
+  return foraDaRota() ? `<button class="aviso ruim" ${abre}><span><b>Faltam ${brl0(d.saidas.falta)}</b>para guardar ${brl0(d.metaEconomia)}</span><em>Ajustar</em></button>` : '';
+}
+function linhaDoVale() {
+  const v = dados.vr;
+  if (!v) return linha({ cara: 'ticket', nome: 'Vale', sub: 'quanto cai e quando', valor: '<i class="chip-mini">Cadastrar</i>', acao: "openSub('ajustes','Ajustes')" });
+  const estado = { 'sem-saldo': 'cai em ' + dm(v.proximoEm), aprendendo: 'cai em ' + dm(v.proximoEm), acabou: 'acabou, volta em ' + dm(v.proximoEm), 'acaba-antes': v.acabaEm && 'acaba em ' + dm(v.acabaEm), dura: 'dura até ' + dm(v.proximoEm) }[v.estado];
+  return linha({ cara: 'ticket', nome: 'Vale', sub: estado, valor: v.saldo === null ? '<i class="chip-mini">Informar</i>' : brl0(v.saldo), acao: 'abrirSaldoVR()' });
+}
+function renderHome() {
+  const d = dados, s = d.semana, hoje = hojeISO(), passados = doMes.lista.filter(t => t.data && t.data <= hoje);
+  const soma = t => d.bens.filter(b => b.tipo === t).reduce((a, b) => a + (b.valor || 0), 0), grandes = d.bens.filter(b => b.tipo !== 'investimento');
+  $('home-body').innerHTML = `
+    <header class="heroi"><h1 id="curva-t"></h1><div class="heroi-v" id="curva-val"></div><button class="heroi-l" id="curva-lbl" onclick="openSub('plano','Plano do mês')"></button></header>
+    <div class="curva" id="curva"></div>
+    <div class="eixo"><span>${dm(d.cicloInicio)}</span><span class="${foraDaRota() ? 'ruim' : ''}">${d.previsao.sobraProjetada >= 0 ? 'sobram' : 'faltam'} ${brl0(Math.abs(d.previsao.sobraProjetada))} em ${dm(d.cicloFim)}</span></div>
+    ${avisoDoMes()}
+    <section class="bloco perto">
+      ${linha({ cara: 'calendar-blank', nome: 'Esta semana', sub: s.resta >= 0 ? 'até ' + dm(s.ate) : 'passou ' + brl0(-s.resta), valor: brl0(Math.max(0, s.resta)), acao: "abrirParte('extrato')" })}
+      ${linhaDoVale()}
+    </section>
+    ${bloco('Gastos', passados.slice(0, 5).map(t => linhaGasto(t)).join('') || '<p class="vazio">Nenhuma compra neste mês ainda. O que passar na Carteira aparece aqui.</p>', '', "abrirParte('extrato')")}
+    ${d.aprendizados.length ? bloco('O que notei', `<div class="fila">${d.aprendizados.map(a => `<article class="dica"><h3>${esc(a.titulo)}</h3><p>${esc(a.detalhe)}</p></article>`).join('')}</div>`) : ''}
+    ${bloco('Patrimônio', linha({ cara: 'chart-line-up', nome: 'Investimentos', valor: brl0(soma('investimento')), acao: "goMain('investir')" })
+      + grandes.map(b => linha({ cara: aparenciaDoBem(b), extra: b.pct === null ? '' : anel(b.pct), nome: esc(b.nome), sub: b.pct === null ? '' : b.tipo === 'reserva' ? (b.pct >= 100 ? 'Completa' : b.pct + '% do alvo') : b.pct + '% pago', valor: brl0(b.valor || 0), acao: `abrirMetaDe(${b.id})` })).join(''), aoLado(brl0(soma('investimento') + soma('reserva') + soma('compra'))))}`;
+  desenharCurva();
+}
+// Quanto um bem mudou desde a atualização anterior.
+const mudou = b => b.historico.length < 2 ? 0 : b.historico.at(-1).valor - b.historico.at(-2).valor;
+
+// ── Linha do mês ─────────────────────────────────────────────
+// O que dá para gastar, já sem o que é para guardar, dia a dia até hoje; depois, a previsão até o fim.
+function calcular(d) {
+  const real = d.saldos.dias, total = d.previsao.totalDias, hoje = real.length - 1, fim = d.previsao.sobraProjetada - Math.max(0, d.metaEconomia), restam = total - 1 - hoje;
+  const c = { inicio: Date.parse(d.cicloInicio + 'T00:00:00Z'), total, hoje, real, dia: i => i <= hoje ? real[i] : real[hoje] + (fim - real[hoje]) * (i - hoje) / restam };
+  const todos = [...real, d.saldos.inicial, fim], max = Math.max(...todos), min = Math.min(...todos);
+  c.x = i => total === 1 ? 50 : i / (total - 1) * 94.5;
+  c.y = v => 4 + (max - v) / ((max - min) || 1) * 90;
+  return c;
+}
+// Linha suave que passa por todos os pontos sem inventar picos.
+function suave(p) {
+  if (p.length < 3) return 'M' + p.map(q => q.map(n => n.toFixed(2)).join(' ')).join('L');
+  const inc = p.slice(1).map((q, i) => (q[1] - p[i][1]) / (q[0] - p[i][0]));
+  const t = p.map((_, i) => i === 0 ? inc[0] : i === p.length - 1 ? inc.at(-1) : inc[i - 1] * inc[i] <= 0 ? 0 : 2 / (1 / inc[i - 1] + 1 / inc[i]));
+  return `M${p[0][0].toFixed(2)} ${p[0][1].toFixed(2)}` + p.slice(1).map((q, i) => {
+    const h = (q[0] - p[i][0]) / 3;
+    return `C${(p[i][0] + h).toFixed(2)} ${(p[i][1] + t[i] * h).toFixed(2)} ${(q[0] - h).toFixed(2)} ${(q[1] - t[i + 1] * h).toFixed(2)} ${q[0].toFixed(2)} ${q[1].toFixed(2)}`;
+  }).join('');
+}
+let curvaVista = '';
+function desenharCurva() {
+  const c = calc, reais = c.real.map((v, i) => [c.x(i), c.y(v)]), fim = c.total - 1, ruim = foraDaRota() ? ' ruim' : '';
+  if (reais.length === 1) reais.unshift([0, reais[0][1]]);
+  $('curva').innerHTML = `
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Quanto dá para gastar, dia a dia, com a previsão até o fim do mês">
+      <line class="mira" id="mira" y1="0" y2="100"/>
+      ${c.hoje < fim ? `<path class="prev${ruim}" d="M${reais.at(-1).join(' ')}L${c.x(fim)} ${c.y(c.dia(fim))}"/>` : ''}
+      <path class="real" d="${suave(reais)}"/>
+    </svg>
+    ${c.hoje < fim ? `<i class="chegada${ruim}" style="left:${c.x(fim)}%;top:${c.y(c.dia(fim))}%"></i>` : ''}<i class="ponto" id="ponto"></i>`;
+  lerCurva(null);
+  // A linha se desenha na primeira vez do dia; depois só atualiza.
+  const chave = dados.mesChave + c.hoje;
+  if (curvaVista !== chave && !matchMedia('(prefers-reduced-motion: reduce)').matches) riscar();
+  curvaVista = chave;
+}
+// O ponto anda pela linha e ela aparece atrás dele.
+function riscar() {
+  const real = $('curva').querySelector('.real'), prev = $('curva').querySelector('.prev'), fim = $('curva').querySelector('.chegada'), ponto = $('ponto'), c = calc;
+  const comeco = performance.now(), dura = 700 + 700 * c.hoje / c.total;
+  [prev, fim].forEach(e => { if (e) e.style.opacity = 0; });
+  (function quadro(agora) {
+    if (!ponto.isConnected) return;
+    const t = Math.min(1, Math.max(0, (agora - comeco) / dura)), k = 1 - Math.pow(1 - t, 3), i = k * c.hoje, de = Math.floor(i), ate = Math.min(c.hoje, de + 1), v = c.real[de] + (c.real[ate] - c.real[de]) * (i - de);
+    const corte = c.x(i) / (c.x(c.hoje) || 1) * 100; // o recorte conta a partir do traço, não do gráfico
+    real.style.clipPath = `polygon(-5% -20%, ${corte}% -20%, ${corte}% 120%, -5% 120%)`;
+    if (!$('curva').classList.contains('lendo')) { ponto.style.left = c.x(i) + '%'; ponto.style.top = c.y(v) + '%'; }
+    if (t < 1) return requestAnimationFrame(quadro);
+    real.style.clipPath = ''; [prev, fim].forEach(e => { if (e) e.style.opacity = ''; });
+  })(comeco);
+}
+// Sem toque mostra hoje; com o dedo na linha, o número vira o daquele dia.
+function lerCurva(i) {
+  const c = calc, d = dados, lendo = i !== null, dia = lendo ? i : c.hoje, v = c.dia(dia);
+  const quando = dm(new Date(c.inicio + dia * DIA).toISOString()), h = contaDeHoje();
+  $('curva-t').textContent = !lendo ? 'Livre hoje' : i <= c.hoje ? 'Livre em ' + quando : 'Previsto em ' + quando;
+  $('curva-val').textContent = lendo ? brl0(v) : brl0(d.semana.resta > 0 ? Math.max(0, h.livre) : 0);
+  $('curva-lbl').innerHTML = lendo ? 'para o resto do mês' : (d.saldoRestante >= 0 ? `${brl0(d.saldoRestante)} até ${Number(d.cicloFim.slice(8, 10))} de ${nomeMes(d.cicloFim)}` : `o mês já passou ${brl0(-d.saldoRestante)}`) + SETA;
+  $('ponto').style.left = c.x(dia) + '%'; $('ponto').style.top = c.y(v) + '%';
+  $('curva').classList.toggle('lendo', lendo);
+  $('mira').setAttribute('x1', c.x(dia)); $('mira').setAttribute('x2', c.x(dia));
+}
+const soltarCurva = () => { if (document.querySelector('.curva.lendo')) lerCurva(null); };
+function apontar(e) {
+  if (!e.target.closest || !e.target.closest('#curva')) return soltarCurva();
+  const r = $('curva').getBoundingClientRect(), pct = (e.clientX - r.left) / r.width * 100;
+  lerCurva(Math.max(0, Math.min(calc.total - 1, Math.round(pct / 94.5 * (calc.total - 1)))));
+}
+document.addEventListener('pointerdown', e => { if (e.target.closest('#curva')) apontar(e); });
+document.addEventListener('pointermove', apontar);
+['pointerup', 'pointercancel'].forEach(tipo => document.addEventListener(tipo, soltarCurva));
+
+// ── Para conferir: sem categoria e possíveis repetidos ───────
+let nPend = 0, nAvisos = 0;
+const conferir = () => Promise.all([carregarPendentes(), carregarAvisos()]);
+function atualizarSino() {
+  $('pend-vazio').innerHTML = nPend + nAvisos ? '' : '<p class="vazio" style="padding:0 var(--lado)">Tudo em dia. Nada para categorizar nem conferir.</p>';
+  if (!telaAtual) desenharTopo();
+}
+async function carregarPendentes() {
+  const { pendentes = [], categorias: lista = [] } = await api('/pendentes').catch(() => ({}));
+  if (lista.length) categoriasLista = lista;
+  nPend = pendentes.length; atualizarSino();
+  $('pendentes').innerHTML = !nPend ? '' : bloco('Sem categoria', pendentes.map(p => `
+    <div class="linha"><div class="meio"><div class="n">${esc(p.texto)}</div><div class="s">${[p.data ? nomeDoDia(p.data, true) : '', p.quem].filter(Boolean).map(esc).join(', ')}</div></div>
+      <select class="mini-sel" aria-label="Categoria de ${esc(p.texto)}" onchange="categorizarPendente(${p.linha}, this)">${opcoesCategoria('', 'Escolher')}</select></div>`).join(''), aoLado(nPend));
+}
+async function categorizarPendente(id, select) {
+  if (!select.value) return;
+  select.disabled = true;
+  try { await api(`/pendentes/${id}/categoria`, 'POST', { categoria: select.value }); toast('Categoria gravada'); desenhar(true); }
+  catch (e) { select.disabled = false; select.value = ''; toast(e.message); }
+}
+function avisosVistos() { try { return JSON.parse(localStorage.getItem('avisosVistos') || '[]'); } catch { return []; } }
+let avisosLista = [];
+async function carregarAvisos() {
+  const { avisos = [] } = await api('/avisos').catch(() => ({}));
+  const vistos = avisosVistos();
+  avisosLista = avisos.filter(a => !vistos.includes(a.id));
+  nAvisos = avisosLista.length; atualizarSino();
+  $('avisos').innerHTML = !nAvisos ? '' : bloco('Pode estar repetido', avisosLista.map((a, i) => `
+    <div class="linha"><div class="meio"><div class="n solto">${esc(a.titulo)}</div><div class="s solto num">${brl(a.valor)}. ${esc(a.detalhe)}</div></div>
+      <button class="chip chip-mini" onclick="marcarAvisoVisto(${i})" aria-label="Já conferi ${esc(a.titulo)}">Já vi</button></div>`).join(''), aoLado(nAvisos));
+}
+function marcarAvisoVisto(i) {
+  try { localStorage.setItem('avisosVistos', JSON.stringify([...avisosVistos(), avisosLista[i].id].slice(-200))); } catch {}
+  carregarAvisos();
+}
+
+// ── Gastos: extrato, categorias e fixos do cartão ────────────
+let parteGastos = 'extrato', verTodos = false;
+const nomeDoMes = m => maiuscula(nomeMes(m)) + (m.slice(0, 4) === dados.mesChave.slice(0, 4) ? '' : ' de ' + m.slice(0, 4));
+function seletorDeMes() {
+  const meses = Object.keys(dados.historico).map((_, i, l) => somarMeses(dados.mesChave, i - l.length + 1)).reverse();
+  return `<label class="escolha"><span>${nomeDoMes(vista.mes)}</span>${ic('caret-down')}<select aria-label="Mês" onchange="trocarMes(this.value)">${meses.map(m => `<option value="${m}"${m === vista.mes ? ' selected' : ''}>${nomeDoMes(m)}</option>`).join('')}</select></label>`;
+}
+function abrirParte(parte) { parteGastos = parte; if (!vista.atual) vista = doMes; if (abaAtual === 'gastos' && !telaAtual) renderGastos(); else goMain('gastos'); }
+const abrirFixos = () => abrirParte('fixos');
+function renderGastos() {
+  const v = vista;
+  verTodos = false;
+  $('gastos-body').innerHTML = `
+    ${heroi(seletorDeMes(), brl0(v.total), v.atual ? 'gastos ou já comprometidos' : 'gastos no mês')}
+    <div class="botoes dentro" role="group" aria-label="O que ver">${[['extrato', 'Extrato'], ['categorias', 'Categorias'], ['fixos', 'Fixos']].map(([id, n]) => `<button data-parte="${id}" class="chip ${id === parteGastos ? 'on' : ''}" onclick="trocarParte('${id}')">${n}</button>`).join('')}</div>
+    <div class="corpo" id="parte"></div>`;
+  return PARTES[parteGastos]();
+}
+const PARTES = { extrato: () => renderExtrato(), categorias: () => renderCategorias(), fixos: () => renderFixos() };
+function trocarParte(id) {
+  parteGastos = id;
+  document.querySelectorAll('[data-parte]').forEach(b => b.classList.toggle('on', b.dataset.parte === id));
+  return PARTES[id]();
+}
+async function trocarMes(mes) {
+  try {
+    vista = mes === dados.mesChave ? doMes : montarVista(await api('/meses/' + mes), false);
+    if (parteGastos === 'fixos' && !vista.atual) parteGastos = 'extrato';
+    renderGastos();
+  } catch (e) { toast(e.message); }
+}
+function renderExtrato() {
+  $('parte').innerHTML = `
+    <input class="busca" style="margin-top:24px" id="busca" type="search" placeholder="Buscar" oninput="listarGastos()" aria-label="Buscar gasto, categoria ou pessoa"/>
+    <div id="lista-gastos"></div>
+    ${vista.nVR ? `<p class="texto-c">${plural(vista.nVR, 'compra foi paga', 'compras foram pagas')} com o vale (${brl0(vista.totalVR)}) e ${vista.nVR === 1 ? 'não entra' : 'não entram'} no total.</p>` : ''}`;
+  listarGastos();
+}
+function listarGastos() {
+  const termo = ($('busca').value || '').trim().toLowerCase();
+  const todos = vista.lista.filter(t => !termo || [t.descricao, t.categoria, t.quem, t.evento].join(' ').toLowerCase().includes(termo));
+  const mostrados = verTodos || termo ? todos : todos.slice(0, 15);
+  $('lista-gastos').innerHTML = (mostrados.length ? porDia(mostrados) : `<p class="vazio" style="margin-top:28px">${termo ? 'Nada encontrado.' : 'Nenhum gasto neste mês.'}</p>`)
+    + (todos.length > mostrados.length ? `<button class="f-btn sec-b" onclick="verTodos=true;listarGastos()">Ver todos os ${todos.length}</button>` : '');
+}
+function renderCategorias() {
+  const v = vista, semanas = v.atual ? dados.semana.semanas.map(s => ({ rotulo: dm(s.de), nome: `${dm(s.de)} a ${dm(s.ate)}`, valor: s.gasto, atual: s.atual })) : [];
+  if (!v.cats.length) { $('parte').innerHTML = '<p class="vazio" style="margin-top:28px">Nenhum gasto neste mês.</p>'; return; }
+  const quantas = v.cats.length > MAX_FATIAS ? MAX_FATIAS - 1 : v.cats.length, resto = v.cats.slice(quantas).reduce((s, c) => s + c.valor, 0);
+  $('parte').innerHTML = `
+    <div id="rosca-cat"></div>
+    <div style="margin-top:20px">${v.cats.map((k, i) => linha({ cara: aparencia(k.nome), nome: esc(curta(k.nome)), sub: Math.max(1, Math.round(k.valor / v.positivos * 100)) + '% do mês', valor: brl0(k.valor), acao: `abrirCategoria(${i})` })).join('')}</div>
+    ${v.eventos.length ? bloco('Viagens e festas', v.eventos.map((e, i) => linha({ cara: 'confetti', nome: esc(e.nome), sub: 'já está no total', valor: brl0(e.valor), acao: `abrirEvento(${i})` })).join('')) : ''}
+    ${semanas.length ? bloco('Semana a semana', colunas(semanas, 'sem', 'de')) : ''}`;
+  porRosca('rosca-cat', [...v.cats.slice(0, quantas).map((k, i) => ({ nome: curta(k.nome), valor: k.valor, acao: () => abrirCategoria(i) })), ...(resto > 0 ? [{ nome: 'Outras', valor: resto }] : [])], 'Gastos do mês por categoria');
+  if (semanas.length) lerColuna('sem', Math.max(0, semanas.findIndex(s => s.atual)));
+}
+
+// Colunas mês a mês ou semana a semana, com o valor tocado em cima. valores: [{ rotulo, nome, valor, atual }]
+function colunas(valores, id, frase) {
+  const max = Math.max(1, ...valores.map(v => Math.abs(v.valor)));
+  window['colunas_' + id] = { valores, frase };
+  return `<div class="colunas-v" id="${id}-v"></div><div class="colunas-n" id="${id}-q"></div>
+    <div class="colunas" id="${id}">${valores.map((v, i) => `<button class="coluna${v.valor < 0 ? ' neg' : ''}" onclick="lerColuna('${id}',${i})" aria-label="${esc(v.nome)}: ${brl0(v.valor)}"><i style="height:${Math.abs(v.valor) / max * 100}%;animation-delay:${i * 40}ms"></i></button>`).join('')}</div>
+    <div class="colunas-x" id="${id}-x">${valores.map(v => `<span>${esc(v.rotulo)}</span>`).join('')}</div>`;
+}
+function lerColuna(id, i) {
+  const { valores, frase } = window['colunas_' + id], v = valores[i];
+  $(id + '-q').textContent = `${frase} ${v.nome}` + (v.atual ? ', até agora' : '');
+  $(id + '-v').textContent = brl0(v.valor);
+  for (const alvo of [id, id + '-x']) [...$(alvo).children].forEach((el, j) => el.classList.toggle('on', j === i));
+}
+
+// "Dez" vira "dezembro".
+const mesDoHistorico = curto => MESES.find(m => m.startsWith(curto.slice(0, 3).toLowerCase())) || curto;
+const abrirCategoria = i => openSub('lista', curta(vista.cats[i].nome), { categoria: vista.cats[i].nome });
+const abrirEvento = i => openSub('lista', vista.eventos[i].nome, { evento: vista.eventos[i].nome });
+function renderLista() {
+  const { categoria, evento } = telaAtual.arg;
+  const itens = vista.lista.filter(t => t.meio !== 'vr' && (categoria ? t.categoria === categoria : t.evento === evento));
+  const total = itens.reduce((s, t) => s + t.valor, 0), limite = categoria && vista.atual ? limites[categoria] || 0 : 0;
+  const hist = categoria && dados.categoriasHistorico[categoria];
+  const serie = hist ? Object.keys(dados.historico).map(m => ({ rotulo: m, nome: mesDoHistorico(m), valor: hist[m] || 0, atual: m === dados.mes })).slice(-6) : [];
+  const estado = limite <= 0 ? '' : total > limite ? `, ${brl0(total - limite)} acima do limite` : `, restam ${brl0(limite - total)} do limite`;
+  $('lista-body').innerHTML = `
+    ${heroi(esc(telaAtual.titulo), brl0(total), 'em ' + nomeMes(vista.mes) + estado)}
+    ${categoria && vista.atual && categoria !== 'Sem categoria' ? `<div class="botoes dentro"><button class="chip" onclick="abrirLimite(telaAtual.arg.categoria)">${limite > 0 ? 'Mudar limite' : 'Definir limite'}</button></div>` : ''}
+    <div class="corpo">
+      <div class="dias">${porDia(itens) || '<p class="vazio" style="margin-top:28px">Sem gastos.</p>'}</div>
+      ${serie.length > 1 ? bloco('Mês a mês', colunas(serie, 'catbar', 'em')) : ''}
+    </div>`;
+  const mes = serie.findIndex(m => MESES.indexOf(m.nome) === Number(vista.mes.slice(5, 7)) - 1);
+  if (serie.length > 1) lerColuna('catbar', mes < 0 ? serie.length - 1 : mes);
+}
+
+// ── Limites por categoria ────────────────────────────────────
+let listaLimites = [];
+function itensDeLimite() {
+  const gasto = Object.fromEntries(doMes.cats.map(c => [c.nome, c.valor])), falta = Object.fromEntries(dados.previsao.categorias.map(c => [c.nome, c.restante]));
+  return [...new Set([...Object.keys(gasto), ...Object.keys(limites).filter(n => limites[n] > 0)])].filter(n => n !== 'Sem categoria').map(nome => {
+    const g = gasto[nome] || 0, limite = limites[nome] || 0;
+    return { nome, gasto: g, limite, previsto: g + (falta[nome] || 0), pct: limite > 0 ? Math.round(g / limite * 100) : 0 };
+  }).sort((a, b) => (b.limite > 0) - (a.limite > 0) || (a.limite > 0 ? b.pct - a.pct : b.gasto - a.gasto));
+}
+// Nome, valor e barra: limites, reservas do mês e cortes do plano.
+function progresso({ cara, nome, valor, pct, ruim, esquerda, direita, acao }) {
+  const corpo = `${bola(cara)}<div><div class="cima"><span>${esc(curta(nome))}</span><b>${brl0(valor)}</b></div>${pct === null ? '' : medidor(pct, ruim ? 'ruim' : '')}<div class="pontas"><span>${esquerda}</span><span>${direita}</span></div></div>`;
+  return acao ? `<button class="meta-l" onclick="${acao}">${corpo}</button>` : `<div class="meta-l">${corpo}</div>`;
+}
+function renderLimites() {
+  listaLimites = itensDeLimite();
+  const com = listaLimites.filter(l => l.limite > 0), sem = listaLimites.filter(l => !l.limite), itens = l => l.map(it => progresso({
+    cara: aparencia(it.nome), nome: it.nome, valor: it.gasto, pct: it.limite > 0 ? it.pct : null, ruim: it.pct >= 100,
+    esquerda: it.limite > 0 ? 'de ' + brl0(it.limite) : 'sem limite', direita: 'previsto ' + brl0(it.previsto), acao: `abrirLimite(listaLimites[${listaLimites.indexOf(it)}].nome)`,
+  })).join('');
+  $('limites-body').innerHTML = `<h1 class="titulo-t">Limites</h1><div class="corpo">
+    ${com.length ? itens(com) : '<p class="vazio">Toque em uma categoria para dizer até quanto ela pode ir no mês.</p>'}
+    ${sem.length ? bloco('Sem limite', itens(sem)) : ''}</div>`;
+}
+
+// ── Plano do mês ─────────────────────────────────────────────
+// Uma frase que diz onde o mês vai parar.
+function fraseDaRota() {
+  const d = dados, p = d.previsao, meta = d.metaEconomia;
+  const maximo = d.receita - d.totalGasto - d.planejado; // o que sobra se não gastar mais nada
+  let frase;
+  if (d.plano && d.plano.cortes.length) frase = `Seguindo o plano, sobram ${brl0(d.plano.sobra)}. A meta é guardar ${brl0(meta)}.`;
+  else if (meta <= 0) frase = p.sobraProjetada >= 0 ? 'Sem meta neste mês.' : 'O gasto previsto passa da receita.';
+  else if (p.falta <= 0) frase = `A meta de ${brl0(meta)} fecha com ${brl0(p.folga)} de folga.`;
+  else if (d.saidas.situacao === 'ok') frase = `Fica a ${brl0(p.falta)} da meta de ${brl0(meta)}, dentro da margem da previsão.`;
+  else if (maximo < meta) frase = `A meta de ${brl0(meta)} já não fecha: mesmo sem gastar mais nada, sobram ${brl0(Math.max(0, maximo))}.`;
+  else frase = `Faltam ${brl0(p.falta)} para a meta de ${brl0(meta)}, e ainda há ${plural(p.faltam, 'dia', 'dias')} para ajustar.`;
+  if (p.dia < 7 && p.comHistorico) frase += ` O mês mal começou, então a conta usa mais o ritmo dos últimos ${p.comHistorico} meses.`;
+  return frase;
+}
+function saidas() {
+  const d = dados, p = d.plano;
+  if (p) {
+    const corpo = p.cortes.length ? p.cortes.map(c => progresso({
+      cara: aparencia(c.categoria), nome: c.categoria, valor: c.gasto, pct: c.teto > 0 ? c.gasto / c.teto * 100 : 100, ruim: c.resta < 0,
+      esquerda: `de ${brl0(c.teto)} desde ${dm(p.desde)}`, direita: c.resta >= 0 ? 'restam ' + brl0(c.resta) : 'passou ' + brl0(-c.resta),
+    })).join('')
+      : (p.compras || []).map(c => conta(esc(c.descricao), brl0(c.valor), 'ficou para ' + nomeMes(somarMeses(d.mesChave, 1)))).join('') || conta('Para guardar neste mês', brl0(p.novaMeta), 'era ' + brl0(p.metaAnterior));
+    return bloco(esc(p.titulo), corpo + '<button class="f-btn sec-b" onclick="desfazerPlano(this)">Desfazer plano</button>', aoLado('em curso'));
+  }
+  if (!d.saidas.opcoes.length) return '';
+  return bloco('Jeitos de ajustar', d.saidas.opcoes.map(o => `<article class="opcao">
+      <div class="cab"><h3>${esc(o.titulo)}</h3>${selo(o.cobre >= d.saidas.falta - 1 ? 'resolve' : 'cobre ' + brl0(o.cobre))}</div>
+      ${o.id === 'cortar' ? `<ul>${o.cortes.slice(0, 4).map(c => `<li><span>${esc(curta(c.categoria))}</span><b>${dePara(brl0(c.semanaAntes), brl0(c.semanaDepois))}</b></li>`).join('')}</ul><p>Por semana${o.cortes.length > 4 ? `, com cortes menores em mais ${o.cortes.length - 4}` : ''}.</p>` : ''}
+      ${o.id === 'adiar' ? `<ul>${o.compras.map(c => `<li><span>${esc(c.descricao)}</span><b>${brl0(c.valor)}</b></li>`).join('')}</ul>` : ''}
+      ${o.id === 'meta' ? `<p>Guardar ${brl0(o.novaMeta)} em vez de ${brl0(d.metaEconomia)}.${o.faltaPara > 0 ? ` Faltariam ${brl0(o.faltaPara)} para a ${esc(o.paraQue)}, que teriam de sair do que já está guardado.` : ''}</p>` : ''}
+      <button class="f-btn" style="margin-top:20px" onclick="escolherPlano('${o.id}', this)">Seguir por aqui</button>
+    </article>`).join(''));
+}
+const dePara = (de, para) => `<span class="de-para">${de}${ic('arrow-right')}${para}</span>`;
+function renderPlano() {
+  const d = dados, p = d.previsao, diaADia = p.categorias.reduce((s, c) => s + c.restante, 0);
+  $('plano-body').innerHTML = `
+    ${heroi(p.sobraProjetada >= 0 ? `Sobra de ${nomeMes(d.mesChave)}` : `Falta em ${nomeMes(d.mesChave)}`, brl0(Math.abs(p.sobraProjetada)), fraseDaRota())}
+    <div class="corpo">
+    ${saidas()}
+    ${bloco('A conta do mês', `
+      ${conta('Receita', brl0(d.receita), d.rendas.length > 1 ? d.rendas.map(r => esc(r.nome)).join(' e ') : '')}
+      ${conta('Já gasto ou comprometido', brl0(-d.totalGasto), 'fixos, parcelas, reservas e compras')}
+      ${diaADia > 0 ? conta('Dia a dia até o fim', brl0(-diaADia), `perto de ${brl0(p.ritmoDia)} por dia`) : ''}
+      ${p.grandes > 0 ? conta('Compras grandes de costume', brl0(-p.grandes), 'pela média dos últimos meses') : ''}
+      ${p.planejado > 0 ? conta('Compras planejadas', brl0(-p.planejado)) : ''}
+      ${p.extraVR > 0 ? conta('Comida que o vale não cobre', brl0(-p.extraVR), 'o crédito vem menor') : ''}
+      ${conta(p.sobraProjetada >= 0 ? 'Sobra prevista' : 'Falta prevista', brl0(p.sobraProjetada), '', 'total')}`)}
+    ${d.provisoes.itens.length ? bloco('Reservado no mês', d.provisoes.itens.map(it => {
+      const pct = it.provisao > 0 ? it.usado / it.provisao * 100 : 0;
+      return progresso({ cara: aparencia(it.categoria), nome: it.categoria, valor: it.usado, pct, ruim: pct > 100, esquerda: 'de ' + brl0(it.provisao), direita: it.usado > it.provisao ? 'passou ' + brl0(it.usado - it.provisao) : 'restam ' + brl0(it.sobra) });
+    }).join('')) : ''}</div>`;
+}
+async function escolherPlano(opcao, botao) {
+  botao.disabled = true;
+  try { await api('/plano', 'POST', { opcao }); toast('Plano ligado', () => api('/plano', 'DELETE')); await desenhar(true); $('view-plano').scrollTop = 0; }
+  catch (e) { botao.disabled = false; toast(e.message); }
+}
+async function desfazerPlano(botao) {
+  botao.disabled = true;
+  try { await api('/plano', 'DELETE'); toast('Plano desfeito'); await desenhar(true); }
+  catch (e) { botao.disabled = false; toast(e.message); }
+}
+
+// ── Metas: o que guardar no mês, reserva, casa e carro ───────
+// Ilustração de cada meta, em /ilustras: [/casa/i, 'casa.png']. Enquanto não houver uma, entra o anel de vidro.
+const ILUSTRAS = [[/reserva/i, 'reserva.webp'], [/casa/i, 'casa.webp']];
+const ilustraDe = b => (ILUSTRAS.find(([r]) => r.test(b.nome)) || [])[1];
+const figura = b => ilustraDe(b) ? `<img class="ilustra" src="/ilustras/${ilustraDe(b)}" alt=""/>` : `<span class="ilustra anel-c"><canvas data-anel="${b.pct || 0}"></canvas><b>${b.pct === null ? '' : b.pct + '%'}</b></span>`;
+const proximaDe = b => (b.proximos || [])[0];
+function cartaoMeta(b) {
+  const falta = (b.alvo || 0) - (b.valor || 0), completa = b.alvo && falta <= 0, prox = proximaDe(b);
+  const pe = prox ? `Próxima parcela em ${dm(prox.data)}, ${brl0(prox.valor)}` : b.parcelas ? `${b.parcelas.pagas} de ${b.parcelas.total} parcelas pagas` : b.atualizadoEm ? 'Atualizado em ' + dm(b.atualizadoEm) : 'Nunca atualizado';
+  return `<button class="meta" onclick="abrirMetaDe(${b.id})">
+    <span class="meta-n">${esc(b.nome)}</span><span class="meta-e">${completa ? 'Completa' : b.valor === null ? 'Sem valor ainda' : b.alvo ? 'Faltam ' + brl0(falta) : 'Sem alvo'}</span>
+    ${figura(b)}
+    <span class="meta-v">${brl0(b.valor || 0)}${b.alvo && !completa ? ` <span>/ ${fmt0(b.alvo)}</span>` : ''}</span>${b.pct === null || !ilustraDe(b) ? '' : medidor(b.pct, 'meta-i')}
+    <span class="meta-p">${pe}</span>
+  </button>`;
+}
+function renderMetas() {
+  const d = dados, metas = d.bens.filter(b => b.tipo !== 'investimento').sort((a, b) => (b.tipo === 'reserva') - (a.tipo === 'reserva')), p = d.previsao;
+  const serie = Object.keys(d.historico).map(m => ({ rotulo: m, nome: mesDoHistorico(m), valor: d.historico[m].balanco, atual: m === d.mes })).filter(m => !m.atual && d.historico[m.rotulo].receita > 0).slice(-6);
+  const estado = p.sobraProjetada >= d.metaEconomia ? `deve fechar, com sobra de ${brl0(p.sobraProjetada)}` : d.saidas.situacao === 'ok' ? `quase fecha, com sobra de ${brl0(p.sobraProjetada)}` : `faltam ${brl0(d.metaEconomia - p.sobraProjetada)} para fechar`;
+  $('metas-body').innerHTML = `
+    ${heroi('Guardar em ' + nomeMes(d.mesChave), d.metaEconomia > 0 ? brl0(d.metaEconomia) : 'Sem meta', d.metaEconomia > 0 ? estado : 'diga quanto vocês querem guardar')}
+    <div class="botoes dentro"><button class="chip" onclick="abrirMeta()">${d.metaEconomia > 0 ? 'Mudar' : 'Definir'}</button><button class="chip" onclick="openSub('plano','Plano do mês')">Ver plano</button></div>
+    <div class="fila" style="margin-top:40px">${metas.map(cartaoMeta).join('')}</div>
+    <div class="corpo"><button class="f-btn sec-b" onclick="abrirBem(null,'compra')">Criar outra meta</button>
+    ${bloco('Compras planejadas', d.planejadas.length ? d.planejadas.map(c => linha({ cara: 'tote-simple', nome: esc(c.descricao), sub: c.mes === d.mesChave ? 'neste mês, já separado' : 'para ' + mesAno(c.mes), valor: brl0(c.valor), acao: `abrirPlanejada(${c.id})` })).join('')
+      : '<p class="vazio">Vai comprar algo maior? Coloque aqui e o valor já sai do que dá para gastar.</p>', mais('abrirPlanejada()', 'Adicionar compra planejada'))}
+    ${serie.length > 1 ? bloco('Quanto sobrou', colunas(serie, 'sobra', 'em')) : ''}</div>`;
+  if (serie.length > 1) lerColuna('sobra', serie.length - 1);
+  pintarAneis();
+}
+function abrirMetaDe(id) { const b = dados.bens.find(x => x.id === id); openSub('bem', b.nome, { id }); }
+function renderBem() {
+  const b = dados.bens.find(x => x.id === telaAtual.arg.id);
+  if (!b) return goBack();
+  const falta = Math.max(0, (b.alvo || 0) - (b.valor || 0)), linhas = [], mensais = (b.proximos || []).filter(p => p.mensal), grandes = (b.proximos || []).filter(p => !p.mensal);
+  if (falta) linhas.push(conta('Falta', brl0(falta)));
+  if (b.parcelas) {
+    linhas.push(conta('Entrada', brl0(b.entrada)), conta('Parcelas pagas', `${b.parcelas.pagas} de ${b.parcelas.total}`), conta('Cada parcela', brl0(b.parcelas.valor), 'até ' + mesAno(b.parcelas.ultima)));
+  }
+  if (mensais.length) linhas.push(conta('Parcela do mês', brl0(mensais[0].valor), `${dm(mensais[0].data)}, faltam ${mensais.length}`));
+  if (b.chaves) linhas.push(conta('A financiar nas chaves', brl0(b.chaves.valor), mesAno(b.chaves.em) + ', antes de FGTS e correção'));
+  if (b.total) linhas.push(conta('Preço total', brl0(b.total), `${Math.round(b.valor / b.total * 100)}% pago`));
+  $('bem-body').innerHTML = `
+    ${heroi(esc(b.nome), brl0(b.valor || 0), b.alvo && falta ? `de ${brl0(b.alvo)}${b.proximos ? ' até as chaves' : ''}` : b.alvo ? 'completa' : 'até agora')}
+    <div class="corpo">
+      ${b.pct === null && !ilustraDe(b) ? '' : `<div class="figura-g">${figura(b)}</div>`}
+      ${linhas.length ? `<div style="margin-top:24px">${linhas.join('')}</div>` : ''}
+      ${grandes.length ? bloco('Parcelas grandes', grandes.map(p => linha({ nome: esc(p.nome), sub: `${dm(p.data)} de ${p.data.slice(0, 4)}${p.pagaCom ? ', com ' + esc(p.pagaCom) : ''}`, valor: brl0(p.valor), solto: true })).join('')) : ''}
+      ${b.contadas ? `<p class="texto-c">Já conta ${plural(b.contadas, 'parcela que venceu', 'parcelas que venceram')} depois de ${dm(b.atualizadoEm)}.</p>` : b.atualizadoEm ? `<p class="texto-c">Atualizado em ${dm(b.atualizadoEm)}.</p>` : ''}
+      <button class="f-btn" onclick="abrirBem(${b.id})">Atualizar valor</button>
+    </div>`;
+  pintarAneis();
+}
+
+// ── Investir ─────────────────────────────────────────────────
+function renderInvestir() {
+  const inv = dados.bens.filter(b => b.tipo === 'investimento').sort((a, b) => (b.valor || 0) - (a.valor || 0)), com = inv.filter(b => b.valor > 0);
+  const total = inv.reduce((s, b) => s + (b.valor || 0), 0), dif = inv.reduce((s, b) => s + mudou(b), 0), ultima = inv.map(b => b.atualizadoEm || '').sort().at(-1);
+  $('investir-body').innerHTML = `
+    ${heroi('Investimentos', brl0(total), Math.abs(dif) >= 1 ? `${dif > 0 ? '+' : '-'}${brl0(Math.abs(dif))} desde a última vez` : ultima ? 'valores de ' + dm(ultima) : 'informe os valores uma vez por mês')}
+    <div class="corpo">
+      ${com.length > 1 ? '<div id="rosca-inv"></div>' : ''}
+      <div style="margin-top:20px">${inv.map(b => { const m = mudou(b); return linha({ cara: aparenciaDoBem(b), nome: esc(b.nome), sub: b.valor ? Math.round(b.valor / total * 100) + '% do total' : 'sem valor ainda', valor: b.valor === null ? '<i class="chip-mini">Informar</i>' : brl0(b.valor), abaixo: Math.abs(m) >= 1 ? (m > 0 ? '+' : '-') + brl0(Math.abs(m)) : '', acao: `abrirBem(${b.id})` }); }).join('') || '<p class="vazio">Nenhum investimento cadastrado.</p>'}</div>
+      <div class="botoes"><button class="f-btn sec-b" onclick="abrirBem(null,'investimento')">Adicionar</button><button class="f-btn" onclick="abrirValores()"${inv.length ? '' : ' disabled'}>Atualizar</button></div>
+      ${inv.some(b => b.valor === null || b.dias > 45) ? '<p class="texto-c">Há valor antigo aqui. Atualizar uma vez por mês já basta.</p>' : ''}
+    </div>`;
+  if (com.length > 1) porRosca('rosca-inv', com.slice(0, MAX_FATIAS).map(b => ({ chave: b.id, nome: b.nome, valor: b.valor, acao: () => abrirBem(b.id) })), 'Investimentos por tipo');
+}
+
+
+// ── Folha de baixo ───────────────────────────────────────────
+function abrirFolha(rotulo, titulo, corpo, foco) {
+  $('folha-corpo').innerHTML = `<div class="grab"></div>${rotulo ? `<div class="sheet-s">${rotulo}</div>` : ''}<div class="sheet-t">${titulo}</div>${corpo}<div class="f-msg" id="folha-msg" role="alert"></div>`;
+  $('folha-corpo').scrollTop = 0;
+  $('folha').classList.add('open');
+  $('toast').classList.remove('on');
+  if (foco) setTimeout(() => { const el = $(foco); if (el) el.focus(); }, 150);
+}
+function fecharFolha() { $('folha').classList.remove('open'); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape') fecharFolha(); });
+// O valor grande sempre leva o R$ na frente, inclusive enquanto a pessoa digita.
+document.addEventListener('input', e => {
+  if (!e.target.classList.contains('big-inp')) return;
+  const digitado = e.target.value.replace(/^R?\$?\s*/, '');
+  e.target.value = digitado ? 'R$ ' + digitado : '';
+}, true);
+const erroFolha = msg => { $('folha-msg').textContent = msg; };
+
+// Grava, fecha a folha, avisa e atualiza a tela. O erro aparece na própria folha.
+async function gravar(pedido, aviso, desfazer) {
+  const botoes = [...document.querySelectorAll('#folha-corpo button')];
+  botoes.forEach(b => { b.disabled = true; });
+  erroFolha('');
+  try { await pedido(); }
+  catch (e) { botoes.forEach(b => { b.disabled = false; }); erroFolha(e.message); return; }
+  fecharFolha();
+  toast(aviso, desfazer);
+  await desenhar(true);
+}
+const campo = (id, rotulo, atributos) => `<label class="f-lbl" for="${id}">${rotulo}</label><input class="f-inp" id="${id}" ${atributos}/>`;
+function seg(id, rotulo, opcoes, atual) {
+  return `<label class="f-lbl">${rotulo}</label><div class="seg" id="${id}" data-valor="${esc(atual)}">${opcoes.map(([v, t]) => `<button type="button" class="${v === atual ? 'on' : ''}" onclick="escolherSeg('${id}','${v}')" data-v="${v}">${t}</button>`).join('')}</div>`;
+}
+function escolherSeg(id, v) {
+  $(id).dataset.valor = v;
+  $(id).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  if (id === 'r-tipo') formularioDoTipo();
+}
+const valorSeg = id => $(id).dataset.valor;
+
+// ── Lançar e editar gasto ────────────────────────────────────
+function quemSalvo() { try { return localStorage.getItem('quem') || 'Pablo'; } catch { return 'Pablo'; } }
+const sugestoesEvento = () => `<datalist id="eventos">${[...new Set(['Viagem', 'Natal', 'Aniversário', ...vista.eventos.map(e => e.nome)])].map(e => `<option value="${esc(e)}"></option>`).join('')}</datalist>`;
+async function abrirGasto() {
+  await categorias().catch(() => {});
+  abrirFolha('', 'Lançar gasto', `
+    <input class="big-inp" id="g-valor" inputmode="decimal" placeholder="R$ 0,00" aria-label="Valor"/>
+    ${campo('g-desc', 'O que foi?', 'maxlength="60" placeholder="ex: café"')}
+    <label class="f-lbl" for="g-cat">Categoria</label>
+    <select class="f-sel" id="g-cat">${opcoesCategoria('', 'Escolher depois')}</select>
+    ${seg('g-quem', 'Quem gastou', [['Pablo', 'Pablo'], ['Mariana', 'Mariana']], quemSalvo())}
+    ${seg('g-meio', 'Pago com', [['cartao', 'Cartão ou Pix'], ['vr', 'Vale']], 'cartao')}
+    <button type="button" class="mais-op" id="g-abre" onclick="$('g-mais').hidden=false;this.hidden=true">Parcelas, data ou viagem</button>
+    <div id="g-mais" hidden>
+      <div class="duas"><div>${campo('g-parc', 'Parcelas', 'type="number" inputmode="numeric" min="1" max="48" value="1"')}</div><div>${campo('g-data', 'Data', `type="date" value="${hojeISO()}"`)}</div></div>
+      <p class="nota">Parcelado: o valor lá em cima é o de cada parcela.</p>
+      ${campo('g-evento', 'Viagem ou festa', 'maxlength="40" list="eventos" placeholder="ex: Viagem"')}${sugestoesEvento()}
+    </div>
+    <button class="f-btn" onclick="salvarGasto()">Lançar</button>`, 'g-valor');
+}
+function salvarGasto() {
+  const valor = lerValor($('g-valor').value), descricao = $('g-desc').value.trim(), quem = valorSeg('g-quem');
+  if (!valor) return erroFolha('Faltou o valor.');
+  if (!descricao) return erroFolha('Faltou dizer o que foi.');
+  try { localStorage.setItem('quem', quem); } catch {}
+  const corpo = { valor, descricao, categoria: $('g-cat').value, quem, meio: valorSeg('g-meio'), parcelas: Number($('g-parc').value) || 1, data: $('g-data').value, evento: $('g-evento').value };
+  gravar(() => api('/gastos', 'POST', corpo), `Lançado: ${brl(valor)} em ${descricao}`);
+}
+
+async function abrirEdicao(id) {
+  const t = porId.get(id);
+  if (!t) return;
+  await categorias().catch(() => {});
+  const parcela = / \d+\/\d+$/.test(t.descricao);
+  abrirFolha([t.quem, { carteira: 'veio da Carteira', telegram: 'veio do Telegram', app: 'lançado no app', importado: 'veio da planilha', planilha: 'veio da planilha' }[t.origem]].filter(Boolean).map(esc).join(' · '), 'Editar gasto', `
+    <input class="big-inp" id="e-valor" inputmode="decimal" value="R$ ${paraCampo(t.valor)}" aria-label="Valor"/>
+    ${campo('e-desc', 'O que foi?', `maxlength="120" value="${esc(t.descricao)}"`)}
+    <label class="f-lbl" for="e-cat">Categoria</label>
+    <select class="f-sel" id="e-cat">${opcoesCategoria(t.categoria, 'Sem categoria')}</select>
+    ${t.data ? campo('e-data', 'Data', `type="date" value="${t.data}"`) : ''}
+    ${campo('e-evento', 'Viagem ou festa', `maxlength="40" list="eventos" placeholder="nenhuma" value="${esc(t.evento || '')}"`)}${sugestoesEvento()}
+    ${seg('e-meio', 'Pago com', [['cartao', 'Cartão ou Pix'], ['vr', 'Vale']], t.meio || 'cartao')}
+    ${parcela ? '<p class="nota">Categoria e viagem mudam em todas as parcelas. O resto, só nesta.</p>' : ''}
+    <button class="f-btn" onclick="salvarEdicao(${id})">Salvar</button>
+    <button class="rem" onclick="apagarGasto(${id})">Apagar ${parcela ? 'esta parcela' : 'gasto'}</button>`);
+}
+function salvarEdicao(id) {
+  const t = porId.get(id), valor = lerValor($('e-valor').value), m = {};
+  if (!valor) return erroFolha('Faltou o valor.');
+  const novo = { valor, descricao: $('e-desc').value.trim(), categoria: $('e-cat').value, evento: $('e-evento').value.trim(), meio: valorSeg('e-meio'), ...(t.data ? { data: $('e-data').value } : {}) };
+  const antes = { ...t, categoria: t.categoria === 'Sem categoria' ? '' : t.categoria, evento: t.evento || '', meio: t.meio || 'cartao' };
+  Object.keys(novo).forEach(k => { if (novo[k] !== antes[k]) m[k] = novo[k]; });
+  if (!Object.keys(m).length) return fecharFolha();
+  gravar(async () => { await api('/gastos/' + id, 'PATCH', m); await reabrirMes(); }, 'Gasto atualizado');
+}
+function apagarGasto(id) {
+  gravar(async () => { await api('/gastos/' + id, 'DELETE'); await reabrirMes(); }, 'Gasto apagado', async () => { await api(`/gastos/${id}/restaurar`, 'POST'); await reabrirMes(); });
+}
+// Editando um mês passado, ele precisa ser lido de novo.
+async function reabrirMes() { if (!vista.atual) vista = montarVista(await api('/meses/' + vista.mes), false); }
+
+// ── Vale ─────────────────────────────────────────────────────
+function notaDoVale() {
+  const v = dados.vr, notas = [];
+  if (v.estado === 'aprendendo') notas.push('Com mais alguns dias de uso eu calculo quando acaba.');
+  if (v.estado === 'acaba-antes') notas.push(`Deve acabar em <b>${dm(v.acabaEm)}</b>, ${plural(v.diasSem, 'dia', 'dias')} antes do próximo. Para durar, use até <b>${brl0(v.idealPorDia)}</b> por dia.`);
+  if (v.estado === 'dura') notas.push(`No ritmo de ${brl0(v.porDia)} por dia, dura até o próximo crédito.`);
+  if (v.estado === 'acabou') notas.push('Até o próximo crédito, mercado e comida saem do cartão.');
+  notas.push(v.diaConfirmado ? `O próximo cai em <b>${dm(v.proximoEm)}</b>, com <b>${brl0(v.proximoValor)}</b>${v.reducao ? `, ${brl0(v.reducao.valor)} a menos que o normal. A previsão do mês já conta com isso` : ''}.` : 'Falta dizer em Ajustes o dia em que ele cai.');
+  return notas.join(' ');
+}
+function abrirSaldoVR() {
+  const v = dados.vr;
+  abrirFolha('Vale', 'Quanto tem hoje?', `
+    <input class="big-inp" id="v-saldo" inputmode="decimal" placeholder="${v && v.saldo !== null ? brl0(v.saldo) : 'R$ 0,00'}" aria-label="Saldo do vale" onkeydown="if(event.key==='Enter')salvarSaldoVR()"/>
+    ${v ? `<p class="nota">${notaDoVale()}</p>` : ''}
+    <button class="f-btn" onclick="salvarSaldoVR()">Salvar saldo</button>`, 'v-saldo');
+}
+function salvarSaldoVR() {
+  const valor = lerValor($('v-saldo').value);
+  if (valor === null) return erroFolha('Digite o saldo. Se acabou, digite 0.');
+  gravar(() => api('/vr/saldo', 'POST', { valor }), 'Saldo do vale anotado');
+}
+
+// ── Meta de guardar e limites ────────────────────────────────
+function abrirMeta() {
+  const atual = Math.round(dados.metaEconomia || 0);
+  const opcoes = [0, 1000, 2000, 3000, 4000, 5000].filter(v => v !== atual).slice(0, 5);
+  abrirFolha('Fatura de ' + nomeMes(dados.mesChave), 'Quanto guardar neste mês', `
+    <input class="big-inp" id="m-valor" inputmode="numeric" placeholder="R$ 0" value="${atual ? 'R$ ' + paraCampo(atual) : ''}" aria-label="Meta do mês" oninput="previaMeta()" onkeydown="if(event.key==='Enter')salvarMeta()"/>
+    <div class="chips">${opcoes.map(v => `<button class="chip" onclick="$('m-valor').value='R$ ${paraCampo(v)}';previaMeta()">${v ? brl0(v) : 'Sem meta'}</button>`).join('')}</div>
+    <p class="nota" id="m-previa"></p>
+    <button class="f-btn" onclick="salvarMeta()">Salvar meta</button>`, 'm-valor');
+  previaMeta();
+}
+function previaMeta() {
+  const v = lerValor($('m-valor').value), d = dados;
+  if (v === null) { $('m-previa').textContent = ''; return; }
+  const sobra = d.receita - d.totalGasto - d.planejado - v, p = d.metaPara;
+  $('m-previa').textContent = (sobra >= 0
+    ? `Com essa meta ainda dá para gastar ${brl0(sobra)}, cerca de ${brl0(sobra / Math.max(1, d.diasRestantes))} por dia.`
+    : `Com essa meta o mês já passou ${brl0(-sobra)} do que podia.`)
+    + (p && v < p.valor ? ` Ela não cobre a ${p.nome}, de ${brl0(p.valor)}.` : '');
+}
+function salvarMeta() {
+  const valor = lerValor($('m-valor').value);
+  if (valor === null) return erroFolha('Digite um valor. Zero deixa o mês sem meta.');
+  gravar(() => api('/meta-economia', 'POST', { valor }), valor > 0 ? 'Meta de ' + brl0(valor) + ' gravada' : 'Mês sem meta');
+}
+let limiteDe = '';
+function abrirLimite(categoria) {
+  limiteDe = categoria;
+  const sug = (dados.sugestoesMetas || {})[categoria] || 0, atual = limites[categoria] || 0;
+  abrirFolha('Limite de gasto no mês', esc(categoria), `
+    ${campo('l-valor', 'Valor mensal', `inputmode="numeric" placeholder="R$ 0" value="${atual || ''}" onkeydown="if(event.key==='Enter')salvarLimite()"`)}
+    ${sug > 0 ? `<p class="nota">A média dos últimos 3 meses é ${brl0(sug)}.</p>` : ''}
+    <button class="f-btn" onclick="salvarLimite()">Salvar limite</button>
+    ${atual ? '<button class="rem" onclick="salvarLimite(0)">Remover limite</button>' : ''}`, 'l-valor');
+}
+function salvarLimite(fixo) {
+  const valor = fixo === undefined ? lerValor($('l-valor').value) : fixo;
+  if (valor === null) return erroFolha('Faltou o valor.');
+  gravar(() => api('/metas', 'POST', { categoria: limiteDe, valor: Math.round(valor) }), valor > 0 ? 'Limite gravado' : 'Limite removido');
+}
+
+// ── Compras planejadas ───────────────────────────────────────
+function abrirPlanejada(id, sugestao = {}) {
+  const c = id && dados.planejadas.find(x => x.id === id);
+  if (c) {
+    const mudar = (acao, texto) => `gravar(() => api('/planejadas/${id}', 'PATCH', { acao: '${acao}' }), '${texto}')`;
+    return abrirFolha(c.mes === dados.mesChave ? 'Planejada para este mês' : 'Planejada para ' + mesAno(c.mes), esc(c.descricao), `
+      <div class="big" style="margin-top:22px">${brl0(c.valor)}</div>
+      <p class="nota">Quando a compra cair no cartão, toque em "Já comprei" para ela não contar duas vezes.</p>
+      <button class="f-btn" onclick="${mudar('feita', 'Compra feita')}">Já comprei</button>
+      <button class="f-btn sec-b" onclick="${mudar('adiar', 'Ficou para o mês seguinte')}">Deixar para o mês seguinte</button>
+      <button class="rem" onclick="${mudar('apagar', 'Compra apagada')}">Apagar</button>`);
+  }
+  abrirFolha('Compra planejada', 'O que vão comprar?', `
+    ${campo('p-desc', 'Descrição', `maxlength="60" placeholder="ex: Presente de aniversário" value="${esc(sugestao.descricao || '')}"`)}
+    ${campo('p-valor', 'Valor', `inputmode="decimal" placeholder="R$ 0" value="${paraCampo(sugestao.valor)}"`)}
+    <label class="f-lbl" for="p-mes">Quando</label>
+    <select class="f-sel" id="p-mes">${[0, 1, 2, 3, 4, 5].map(n => somarMeses(dados.mesChave, n)).map((m, i) => `<option value="${m}">${i ? 'Fatura de ' + mesAno(m) : 'Neste mês'}</option>`).join('')}</select>
+    <button class="f-btn" onclick="salvarPlanejada()">Salvar</button>`, sugestao.valor ? '' : 'p-desc');
+}
+function salvarPlanejada() {
+  const descricao = $('p-desc').value.trim(), valor = lerValor($('p-valor').value);
+  if (!descricao || !valor) return erroFolha('Faltou a descrição ou o valor.');
+  gravar(() => api('/planejadas', 'POST', { descricao, valor, mes: $('p-mes').value }), 'Compra planejada');
+}
+
+// ── Editar reserva, investimento ou compra ───────────────────
+function abrirBem(id, tipo) {
+  const b = id ? dados.bens.find(x => x.id === id) : { tipo, nome: '', valor: null, alvo: null };
+  const parcelado = Boolean(b.parcelas);
+  const rotulo = { reserva: 'Reserva', investimento: 'Investimento', compra: 'Compra ou meta' }[b.tipo];
+  const nomeValor = parcelado ? 'Entrada paga' : b.tipo === 'compra' ? 'Quanto já pagaram' : 'Quanto tem hoje';
+  abrirFolha(rotulo, id ? esc(b.nome) : 'Adicionar', `
+    ${campo('b-nome', 'Nome', `maxlength="40" value="${esc(b.nome)}" placeholder="${b.tipo === 'investimento' ? 'ex: Tesouro Selic' : 'ex: Viagem de férias'}"`)}
+    ${campo('b-valor', nomeValor, `inputmode="decimal" placeholder="R$ 0" value="${paraCampo(parcelado ? b.entrada : b.valor)}"`)}
+    ${b.tipo === 'investimento' ? '' : campo('b-alvo', b.tipo === 'reserva' ? 'Alvo da reserva' : b.proximos ? 'Total até as chaves' : 'Valor total', `inputmode="decimal" placeholder="${parcelado ? 'calculado pelas parcelas' : 'R$ 0'}" value="${parcelado ? '' : paraCampo(b.alvo)}"`)}
+    ${parcelado ? '<p class="nota">As parcelas pagas são contadas sozinhas, pelo que está em Fixos e renda.</p>' : ''}
+    ${b.proximos ? '<p class="nota">Use o "Total pago" do extrato da construtora mais a corretagem. As parcelas que vencerem depois de hoje entram sozinhas.</p>' : ''}
+    <button class="f-btn" onclick="salvarBem(${id || 'null'}, '${b.tipo}')">Salvar</button>
+    ${id ? `<button class="rem" onclick="apagarBem(${id})">Apagar</button>` : ''}`, id ? 'b-valor' : 'b-nome');
+}
+function salvarBem(id, tipo) {
+  const corpo = { tipo, nome: $('b-nome').value.trim(), valor: lerValor($('b-valor').value), alvo: $('b-alvo') ? lerValor($('b-alvo').value) : null };
+  if (!corpo.nome) return erroFolha('Faltou o nome.');
+  gravar(() => api('/bens' + (id ? '/' + id : ''), id ? 'PATCH' : 'POST', corpo), 'Atualizado');
+}
+// Todos os investimentos em uma folha só; grava apenas os que mudaram.
+function abrirValores() {
+  const inv = dados.bens.filter(b => b.tipo === 'investimento');
+  abrirFolha('Investimentos', 'Quanto tem em cada um?', inv.map(b => campo('iv-' + b.id, esc(b.nome), `inputmode="decimal" placeholder="R$ 0" value="${paraCampo(b.valor)}"`)).join('') + '<button class="f-btn" onclick="salvarValores()">Salvar</button>');
+}
+function salvarValores() {
+  const mudados = dados.bens.filter(b => b.tipo === 'investimento').map(b => ({ b, valor: lerValor($('iv-' + b.id).value) })).filter(({ b, valor }) => valor !== null && valor !== b.valor);
+  if (!mudados.length) return fecharFolha();
+  gravar(async () => { for (const { b, valor } of mudados) await api('/bens/' + b.id, 'PATCH', { tipo: b.tipo, nome: b.nome, valor, alvo: b.alvo }); }, 'Valores atualizados');
+}
+let apagarBemCerto = null;
+function apagarBem(id) {
+  if (apagarBemCerto !== id) { apagarBemCerto = id; return erroFolha('O histórico de valores vai junto. Toque de novo em Apagar para confirmar.'); }
+  apagarBemCerto = null;
+  gravar(() => api('/bens/' + id, 'DELETE'), 'Apagado');
+}
+
+// ── Fixos e renda ────────────────────────────────────────────
+const TIPOS_FIXOS = [['renda', 'Renda'], ['fixos', 'Contas fixas'], ['assinaturas', 'Assinaturas'], ['parcelado', 'Parcelados'], ['provisionados', 'Reservas do mês']];
+let recorrentes = [];
+async function buscarRecorrentes() { recorrentes = (await api('/recorrentes')).itens; return recorrentes; }
+const valorAtual = r => (r.valorNoMes === null ? r.valor : r.valorNoMes);
+async function renderFixos() {
+  await buscarRecorrentes();
+  if (parteGastos !== 'fixos' || !$('parte')) return;
+  const saem = recorrentes.filter(r => !r.futuro && r.tipo !== 'renda').reduce((s, r) => s + valorAtual(r), 0);
+  $('parte').innerHTML = `
+    <div style="margin-top:24px">${linha({ nome: 'Sai todo mês', valor: brl0(saem), classe: 'total sem-fio' })}</div>
+    <button class="f-btn sec-b" onclick="abrirRecorrente()">Adicionar</button>
+    ${TIPOS_FIXOS.map(([tipo, titulo]) => {
+      const itens = recorrentes.filter(r => r.tipo === tipo).sort((a, b) => valorAtual(b) - valorAtual(a));
+      return !itens.length ? '' : bloco(titulo, itens.map(r => linha({
+        cara: tipo === 'renda' ? 'coins' : aparencia(r.categoria), nome: esc(maiuscula(r.descricao)), valor: brl0(valorAtual(r)), acao: `abrirRecorrente(${r.id})`,
+        sub: [r.parcelas && r.parcela ? `${r.parcela} de ${r.parcelas}` : '', r.futuro ? 'a partir de ' + mesAno(r.inicio) : r.fim ? 'até ' + mesAno(r.fim) : r.parcelas ? '' : curta(r.categoria || ''), r.valorNoMes !== null ? 'valor só deste mês' : ''].filter(Boolean).map(esc).join(', '),
+      })).join(''), aoLado(brl0(itens.filter(r => !r.futuro).reduce((s, r) => s + valorAtual(r), 0))));
+    }).join('')}`;
+}
+async function abrirRecorrente(id) {
+  try { await Promise.all([categorias(), id && !recorrentes.length ? buscarRecorrentes() : null]); }
+  catch (e) { return toast(e.message); }
+  if (id) {
+    let r = recorrentes.find(x => x.id === id);
+    if (!r) { await buscarRecorrentes().catch(() => {}); r = recorrentes.find(x => x.id === id); }
+    if (!r) return toast('Esse item já foi encerrado.');
+    return abrirFolha(TIPOS_FIXOS.find(t => t[0] === r.tipo)[1], esc(r.descricao), `
+      <input class="big-inp" id="r-valor" inputmode="decimal" value="R$ ${paraCampo(valorAtual(r))}" aria-label="Valor"/>
+      ${seg('r-escopo', 'O valor vale para', [['sempre', 'Daqui para frente'], ['mes', 'Só ' + nomeMes(dados.mesChave)]], 'sempre')}
+      ${campo('r-desc', 'Nome', `maxlength="60" value="${esc(r.descricao)}"`)}
+      ${r.tipo === 'renda' ? '' : `<label class="f-lbl" for="r-cat">Categoria</label><select class="f-sel" id="r-cat">${opcoesCategoria(r.categoria, 'Sem categoria')}</select>`}
+      ${r.parcelas ? '' : campo('r-fim', 'Último mês (opcional)', `type="month" value="${r.fim || ''}"`)}
+      <button class="f-btn" onclick="salvarRecorrente(${id})">Salvar</button>
+      <button class="rem" onclick="gravar(() => api('/recorrentes/${id}', 'DELETE'), 'Encerrado a partir deste mês')">Encerrar a partir deste mês</button>`);
+  }
+  abrirFolha('Todo mês', 'Adicionar', `
+    <input class="big-inp" id="r-valor" inputmode="decimal" placeholder="R$ 0,00" aria-label="Valor"/>
+    ${campo('r-desc', 'Nome', 'maxlength="60" placeholder="ex: Internet"')}
+    <label class="f-lbl" for="r-tipo">Tipo</label>
+    <select class="f-sel" id="r-tipo" onchange="formularioDoTipo()">
+      <option value="fixos">Conta fixa</option><option value="assinaturas">Assinatura</option><option value="parcelado">Parcelado</option>
+      <option value="provisionados">Reserva do mês (a compra abate)</option><option value="renda">Renda</option>
+    </select>
+    <div id="r-caixa-cat"><label class="f-lbl" for="r-cat">Categoria</label><select class="f-sel" id="r-cat">${opcoesCategoria('', 'Sem categoria')}</select></div>
+    <div id="r-caixa-parc" hidden><div class="duas"><div>${campo('r-atual', 'Parcela deste mês', 'type="number" inputmode="numeric" min="1" value="1"')}</div><div>${campo('r-total', 'De quantas', 'type="number" inputmode="numeric" min="1"')}</div></div></div>
+    <div id="r-caixa-fim">${campo('r-fim', 'Último mês (opcional)', 'type="month"')}</div>
+    <button class="f-btn" onclick="salvarRecorrente()">Adicionar</button>`, 'r-valor');
+}
+function formularioDoTipo() {
+  const t = $('r-tipo').value;
+  $('r-caixa-cat').hidden = t === 'renda'; $('r-caixa-parc').hidden = t !== 'parcelado'; $('r-caixa-fim').hidden = t === 'parcelado';
+}
+function salvarRecorrente(id) {
+  const valor = lerValor($('r-valor').value), descricao = $('r-desc').value.trim();
+  if (valor === null) return erroFolha('Faltou o valor.');
+  if (!descricao) return erroFolha('Faltou o nome.');
+  const corpo = { valor, descricao, categoria: $('r-cat') ? $('r-cat').value : '', ...($('r-fim') ? { fim: $('r-fim').value } : {}) };
+  if (id) corpo.escopo = valorSeg('r-escopo');
+  else { corpo.tipo = $('r-tipo').value; if (corpo.tipo === 'parcelado') { corpo.parcelas = $('r-total').value; corpo.parcelaAtual = $('r-atual').value; delete corpo.fim; } }
+  gravar(() => api('/recorrentes' + (id ? '/' + id : ''), id ? 'PATCH' : 'POST', corpo), 'Salvo');
+}
+
+// ── Simulação ────────────────────────────────────────────────
+let simulada = null;
+async function runSim() {
+  const valor = lerValor($('sim-val').value), descricao = $('sim-desc').value.trim() || 'Compra';
+  if (!valor) return;
+  $('sim-result').innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+  try {
+    const d = await api('/simulate', 'POST', { valor, descricao });
+    simulada = { descricao, valor };
+    const titulo = { ok: 'Cabe no mês', warning: 'Cabe, mas a meta não fecha', danger: 'Não cabe neste mês' }[d.status];
+    $('sim-result').innerHTML = `
+      <div class="resposta"><h2>${titulo}</h2><p>${d.previstoDepois >= 0 ? 'Sobram' : 'Faltam'} ${brl0(Math.abs(d.previstoDepois))} no fim do mês${d.meta > 0 ? `, com meta de ${brl0(d.meta)}` : ''}.</p></div>
+      ${conta('Sobra prevista', dePara(brl0(d.previstoAntes), brl0(d.previstoDepois)))}${conta('Por dia', dePara(brl0(d.limiteAntes), brl0(d.limiteDepois)), `por ${plural(d.diasRestantes, 'dia', 'dias')}`)}
+      <button class="f-btn sec-b" onclick="abrirPlanejada(null, simulada)">Planejar essa compra</button>
+      ${d.topCats.length ? bloco('Para fechar a meta mesmo assim', d.topCats.map(c => linha({ cara: aparencia(c.nome), nome: esc(curta(c.nome)), sub: 'hoje perto de ' + brl0(c.val) + ' por semana', valor: brl0(c.corte) + ' a menos' })).join('')) : ''}`;
+  } catch (e) { $('sim-result').innerHTML = `<div class="loading">${esc(e.message)}</div>`; }
+}
+
+// ── Chat ─────────────────────────────────────────────────────
+const sid = 'web-' + Date.now();
+function sendChatMsg() { const inp = $('chat-inp'); const txt = inp.value.trim(); if (!txt) return; inp.value = ''; sendMsg(txt); }
+async function sendMsg(txt) {
+  $('chat-welcome').style.display = 'none';
+  const msgs = $('chat-msgs');
+  msgs.style.display = 'flex';
+  const tid = 'tid' + Date.now();
+  msgs.insertAdjacentHTML('beforeend', `<div class="msg u"><div class="bubble">${esc(txt)}</div></div><div class="msg b" id="${tid}"><div class="bubble"><div class="typing"><i></i><i></i><i></i></div></div></div>`);
+  msgs.scrollTop = msgs.scrollHeight;
+  const resposta = await api('/chat', 'POST', { message: txt, sessionId: sid }).then(r => r.resposta || 'Sem resposta.', e => e.message);
+  $(tid).querySelector('.bubble').textContent = resposta;
+  msgs.scrollTop = msgs.scrollHeight;
+}
+async function clearChat() {
+  await api('/chat/clear', 'POST', { sessionId: sid }).catch(() => {});
+  $('chat-msgs').innerHTML = ''; $('chat-msgs').style.display = 'none'; $('chat-welcome').style.display = '';
+}
+
+// ── Categorias ───────────────────────────────────────────────
+function listarCategorias() {
+  $('cat-lista').innerHTML = categoriasLista.map(c => linha({ cara: aparencia(c), nome: esc(curta(c)) })).join('') || '<div class="vazio">Nenhuma categoria ainda.</div>';
+}
+async function carregarCategorias() {
+  $('cat-msg').textContent = '';
+  categoriasLista = [];
+  await categorias();
+  listarCategorias();
+}
+async function criarCategoria() {
+  const nome = $('cat-nome').value.trim();
+  if (!nome) { $('cat-msg').textContent = 'Faltou o nome.'; return; }
+  $('cat-btn').disabled = true; $('cat-msg').textContent = '';
+  try {
+    const r = await api('/categorias', 'POST', { nome });
+    categoriasLista = r.categorias;
+    $('cat-nome').value = ''; $('cat-msg').textContent = `Categoria "${r.nome}" criada.`;
+    listarCategorias();
+  } catch (e) { $('cat-msg').textContent = e.message; }
+  $('cat-btn').disabled = false;
+}
+
+// ── Ajustes ──────────────────────────────────────────────────
+async function renderAjustes() {
+  const v = dados.vr || { valorNormal: 0, dia: 'ultimo-util', diaConfirmado: false };
+  const mes = v.proximoEm ? v.proximoEm.slice(0, 7) : '';
+  $('aj-vr').innerHTML = `
+    <h2 class="bloco-t" style="margin-bottom:0">Vale (VA e VR)</h2>
+    <div class="duas">
+      <div>${campo('aj-valor', 'Valor normal', `inputmode="decimal" value="${paraCampo(v.valorNormal) || ''}" placeholder="R$ 0"`)}</div>
+      <div><label class="f-lbl" for="aj-dia">Cai em</label><select class="f-sel" id="aj-dia"><option value="ultimo-util"${v.dia === 'ultimo-util' ? ' selected' : ''}>Último dia útil</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}"${v.dia === i + 1 ? ' selected' : ''}>Dia ${i + 1}</option>`).join('')}</select></div>
+    </div>
+    ${mes ? `<div class="duas">
+      <div>${campo('aj-prox', 'Próximo crédito', `inputmode="decimal" value="${paraCampo(v.proximoValor)}"`)}</div>
+      <div>${campo('aj-data', 'Data', `type="date" value="${v.proximoEm}"`)}</div>
+    </div>
+    <p class="nota">Mude o próximo crédito quando ele fugir da regra, como nas férias.</p>` : ''}
+    <button class="f-btn" onclick="salvarVR('${mes}')">Salvar</button>
+    <div class="f-msg" id="aj-vr-st"></div>`;
+  const quando = iso => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às');
+  const { pessoas } = await api('/carteira');
+  $('aj-carteira').innerHTML = `<h2 class="bloco-t">Carteira do iPhone</h2>${pessoas.map(p => {
+    const recusada = p.recusada && (!p.ultima || p.recusada > p.ultima);
+    const sub = recusada ? `um pagamento chegou com o código errado em ${quando(p.recusada)}` : p.ultima ? `último aviso em ${quando(p.ultima)}` : 'nenhum pagamento ainda';
+    return `<div class="linha">${bola('device-mobile')}<div class="meio"><div class="n">${esc(p.nome)}</div><div class="s solto">${sub}</div></div>${recusada ? selo('Recusada', 'ruim') : selo(p.ultima ? 'Funcionando' : 'Sem sinal')}</div>`;
+  }).join('')}
+    <p class="nota">Se ficar sem sinal depois de uma compra, confira a automação no app Atalhos: gatilho Carteira, com "Executar imediatamente".</p>`;
+}
+async function salvarVR(mes) {
+  const st = $('aj-vr-st'), valor = lerValor($('aj-valor').value);
+  if (valor === null) { st.textContent = 'Faltou o valor normal.'; return; }
+  const corpo = { valor, dia: $('aj-dia').value };
+  // Só manda o próximo crédito se ele foi mexido, para não prender a data antiga.
+  const v = dados.vr, prox = mes && lerValor($('aj-prox').value), data = mes && $('aj-data').value;
+  if (mes && (prox !== v.proximoValor || data !== v.proximoEm)) Object.assign(corpo, { mes, valorDoMes: prox, dataDoMes: data });
+  try { await api('/vr', 'POST', corpo); toast('Vale atualizado'); await desenhar(true); }
+  catch (e) { st.textContent = e.message; }
+}
+async function testTelegram() {
+  $('tg-st').textContent = 'Enviando...';
+  try { await api('/telegram/test', 'POST'); $('tg-st').textContent = 'Mensagem enviada no grupo.'; }
+  catch (e) { $('tg-st').textContent = e.message; }
+}
+
+// ── Início do app ────────────────────────────────────────────
+goMain('home');
+// Voltar para o app depois de um tempo busca os números de novo.
+let saiuEm = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) saiuEm = Date.now();
+  else if (saiuEm && Date.now() - saiuEm > 60000 && !$('folha').classList.contains('open')) desenhar(true);
+});

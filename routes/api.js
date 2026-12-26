@@ -5,16 +5,17 @@
 
 const express = require('express');
 const router = express.Router();
-const { getContextoCompleto, getDashboard, getExtrato } = require('../services/sheets');
+const { getContextoCompleto, getExtrato } = require('../services/sheets');
 const { acharAvisos } = require('../services/avisos');
+const { acharSaidas, aplicarProvisoes, totalDe } = require('../services/previsao');
 const { chat, clearHistory } = require('../services/claude');
 const crypto = require('crypto');
 const { enviarAlertaImediato, testarBot, processarAtualizacao, getBot } = require('../services/telegram');
 const { botAtivo, registrarCompraApplePay } = require('../services/bot');
-const inbox = require('../services/inbox');
-const { getMetas, setMeta, deleteMeta } = require('../services/metas');
+const inbox = require('../services/fonte');
+const { getMetas, setMeta, deleteMeta } = inbox.noBanco ? inbox : require('../services/metas');
 
-const { MESES, cicloAtual, getBillingMonth, getDiasDecorridos, getDiasRestantes } = require('../services/ciclo');
+const { MESES, cicloAtual, mesAtual, somarMeses, nomeCurto, getBillingMonth, getDiasDecorridos, getDiasRestantes } = require('../services/ciclo');
 
 // Cache simples para não bater na Sheets API a cada request
 let ctxCache = null;
@@ -22,6 +23,7 @@ let ctxCacheTime = 0;
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutos
 
 async function getCtx() {
+  if (inbox.noBanco) return inbox.getContextoCompleto(); // o banco é rápido e está sempre em dia
   if (ctxCache && Date.now() - ctxCacheTime < CACHE_TTL) return ctxCache;
   ctxCache = await getContextoCompleto(getBillingMonth());
   ctxCacheTime = Date.now();
@@ -50,7 +52,9 @@ router.get('/dashboard', async (req, res) => {
 
     // Meta implícita por categoria: média dos últimos 3 meses
     const mesIdx = MESES.indexOf(ctx.mesAtual);
-    const prevMonths = MESES.slice(Math.max(0, mesIdx - 3), mesIdx);
+    const prevMonths = ctx.mes
+      ? [3, 2, 1].map(n => nomeCurto(somarMeses(ctx.mes, -n)))
+      : MESES.slice(Math.max(0, mesIdx - 3), mesIdx);
     const metasCategorias = {};
     Object.keys(ctx.categoriasHistorico || {}).forEach(nome => {
       const vals = prevMonths
@@ -91,10 +95,13 @@ router.get('/dashboard', async (req, res) => {
       cicloInicio: new Date(cicloAtual().inicio).toISOString().slice(0, 10),
       cicloFim: new Date(cicloAtual().fim).toISOString().slice(0, 10),
       categoriasHistorico: ctx.categoriasHistorico,
+      // Só com o banco: previsão, semana, VR, plano e patrimônio.
+      ...(ctx.noBanco ? Object.fromEntries(['noBanco', 'mes', 'rendas', 'metaPara', 'planejado', 'planejadas', 'previsao', 'semana', 'saldos', 'vr', 'comprasVR',
+        'saidas', 'plano', 'aprendizados', 'bens'].map(k => [k === 'mes' ? 'mesChave' : k, ctx[k]])) : {}),
     });
   } catch (err) {
     console.error('/api/dashboard error:', err.message);
-    res.status(500).json({ error: 'Erro ao buscar dados da planilha.' });
+    res.status(500).json({ error: 'Erro ao buscar os dados.' });
   }
 });
 
@@ -124,8 +131,9 @@ router.post('/chat/clear', (req, res) => {
 
 // ─── POST /api/simulate ────────────────────────────────────
 router.post('/simulate', async (req, res) => {
-  const { valor, descricao } = req.body;
-  if (!valor) return res.status(400).json({ error: 'Campo "valor" obrigatório.' });
+  const { descricao } = req.body;
+  const valor = Number(req.body.valor);
+  if (!(valor > 0)) return res.status(400).json({ error: 'Campo "valor" obrigatório.' });
 
   try {
     const ctx = await getCtx();
@@ -137,6 +145,20 @@ router.post('/simulate', async (req, res) => {
     const limiteDepois = saldoDepois > 0 ? Math.round(saldoDepois / diasRestantes) : 0;
     const cortePorDia  = Math.round(valor / diasRestantes);
     const pctUsado     = Math.round(((ctx.totalGasto + valor) / ctx.receita) * 100);
+
+    // Com a previsão do mês dá para dizer se a compra cabe na meta, e não só no saldo de hoje.
+    if (ctx.previsao) {
+      const sobra = ctx.previsao.sobraProjetada - valor;
+      const previsao = { ...ctx.previsao, sobraProjetada: sobra, falta: Math.max(0, ctx.metaEconomia - sobra) };
+      const { situacao, opcoes } = acharSaidas({ previsao, meta: ctx.metaEconomia });
+      const cortar = opcoes.find(o => o.id === 'cortar');
+      return res.json({
+        descricao, valor, saldoAntes, saldoDepois, limiteAntes, limiteDepois, cortePorDia, diasRestantes, pctUsado,
+        status: { ok: 'ok', atencao: 'warning', critico: 'danger' }[situacao],
+        previstoAntes: ctx.previsao.sobraProjetada, previstoDepois: Math.round(sobra * 100) / 100, meta: ctx.metaEconomia,
+        topCats: (cortar ? cortar.cortes : []).slice(0, 4).map(c => ({ nome: c.categoria, val: Math.round(c.semanaAntes), corte: Math.round(c.economia) })),
+      });
+    }
 
     let status;
     if (saldoDepois >= ctx.receita * 0.1)  status = 'ok';
@@ -233,9 +255,9 @@ router.post('/telegram/webhook', (req, res) => {
 // Corpo: { token, valor, estabelecimento, quem, cartao (opcional) }
 router.post('/applepay', async (req, res) => {
   const { token, valor, estabelecimento, quem, cartao } = req.body || {};
-  if (!botAtivo() || !segredoConfere(token, process.env.APPLEPAY_TOKEN)) {
-    return res.status(404).json({ error: 'Não encontrado.' });
-  }
+  const confere = botAtivo() && segredoConfere(token, process.env.APPLEPAY_TOKEN);
+  if (inbox.anotarCarteira) inbox.anotarCarteira(quem, confere).catch(err => console.error('[carteira]', err.message));
+  if (!confere) return res.status(404).json({ error: 'Não encontrado.' });
   try {
     const resultado = await registrarCompraApplePay(getBot(), { valor, estabelecimento, quem, cartao });
     res.json({ ok: true, ...resultado });
@@ -252,7 +274,7 @@ router.post('/meta-economia', async (req, res) => {
   const valor = typeof bruto === 'string' ? Number(bruto.replace(/\./g, '').replace(',', '.')) : Number(bruto);
   if (bruto == null || bruto === '' || !Number.isFinite(valor) || valor < 0) return res.status(400).json({ error: 'Valor inválido.' });
   try {
-    const mes = getBillingMonth();
+    const mes = inbox.noBanco ? mesAtual() : getBillingMonth();
     const r = await inbox.definirMetaEconomia(mes, valor);
     if (!r.ok) return res.status(400).json({ error: r.erro });
     ctxCache = null;
@@ -271,6 +293,13 @@ let avisosCache = null;
 let avisosCacheTime = 0;
 router.get('/avisos', async (req, res) => {
   try {
+    if (inbox.noBanco) {
+      const ctx = await getCtx();
+      const passado = somarMeses(ctx.mes, -1);
+      return res.json({ avisos: acharAvisos(ctx.transacoes, await inbox.transacoesDoMes(passado), {
+        mes: ctx.mesAtual, mesAnterior: nomeCurto(passado), ano: Number(ctx.mes.slice(0, 4)),
+      }) });
+    }
     if (!avisosCache || Date.now() - avisosCacheTime > CACHE_TTL) {
       const ctx = await getCtx();
       const idx = MESES.indexOf(ctx.mesAtual);
@@ -325,11 +354,14 @@ router.post('/pendentes/:linha/categoria', async (req, res) => {
 // Lança um gasto pelo app. Corpo: { valor, descricao, categoria (opcional), quem (opcional) }
 // Entra na Inbox Bot igual a um gasto do Telegram; o script da planilha leva para o Extrato.
 router.post('/gastos', async (req, res) => {
-  const { valor, descricao, categoria, quem } = req.body || {};
+  const { valor, descricao, categoria, quem, parcelas, meio, evento, data } = req.body || {};
   try {
     let texto;
     try { texto = inbox.montarTextoGasto(valor, descricao); }
     catch { return res.status(400).json({ error: 'Valor inválido.' }); }
+    const n = Number(parcelas) || 1;
+    if (!Number.isInteger(n) || n < 1 || n > 48) return res.status(400).json({ error: 'Número de parcelas inválido.' });
+    if (n > 1) texto = `${n}x ${texto}`;
     const pedida = String(categoria || '').trim();
     let escolhida = '';
     if (pedida) {
@@ -340,7 +372,11 @@ router.post('/gastos', async (req, res) => {
       texto,
       chatTitle: 'App',
       remetente: String(quem || '').replace(/\s+/g, ' ').trim().slice(0, 30) || 'App',
-      pendingId: `app-${Date.now()}`,
+      pendingId: `app-${crypto.randomUUID()}`,
+      ...(inbox.noBanco ? {
+        meio: meio === 'vr' ? 'vr' : 'cartao', evento: String(evento || '').trim().slice(0, 40),
+        data: /^\d{4}-\d{2}-\d{2}$/.test(data || '') ? new Date(data + 'T15:00:00Z') : undefined,
+      } : {}),
     });
     if (escolhida) await inbox.definirCategoria(linha, escolhida);
     ctxCache = null;
@@ -376,6 +412,58 @@ router.post('/categorias', async (req, res) => {
     res.status(500).json({ error: 'Não consegui criar a categoria.' });
   }
 });
+
+// ─── Só com o banco: editar, fixos, VR, plano e patrimônio ─
+// Cada rota chama uma função que devolve { ok } ou { ok: false, erro }.
+if (inbox.noBanco) {
+  const mudar = fn => async (req, res) => {
+    try {
+      const id = req.params.id === undefined ? undefined : Number(req.params.id);
+      if (id !== undefined && !(Number.isInteger(id) && id > 0)) return res.status(400).json({ error: 'Item inválido.' });
+      const r = await fn(req.body || {}, id);
+      if (r && r.ok === false) return res.status(400).json({ error: r.erro });
+      res.json(r || { ok: true });
+    } catch (err) {
+      console.error(`${req.method} ${req.path} error:`, err.message);
+      res.status(500).json({ error: 'Não consegui gravar.' });
+    }
+  };
+  router.patch('/gastos/:id', mudar((b, id) => inbox.editarGasto(id, b)));
+  router.delete('/gastos/:id', mudar((b, id) => inbox.apagarGasto(id)));
+  router.post('/gastos/:id/restaurar', mudar((b, id) => inbox.restaurarGasto(id)));
+
+  router.get('/meses/:mes', async (req, res) => {
+    try {
+      if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(req.params.mes)) return res.status(400).json({ error: 'Mês inválido.' });
+      const m = await inbox.mesDoBanco(req.params.mes);
+      const linhas = aplicarProvisoes(m.linhas).linhas.filter(t => t.valor !== 0);
+      res.json({ mes: m.mes, receita: m.receita, meta: m.meta, transacoes: linhas, vr: m.vr, total: totalDe(m.linhas) });
+    } catch (err) {
+      console.error('/api/meses error:', err.message);
+      res.status(500).json({ error: 'Não consegui ler esse mês.' });
+    }
+  });
+
+  router.get('/recorrentes', mudar(async () => ({ mes: mesAtual(), itens: await inbox.listarRecorrentes() })));
+  router.post('/recorrentes', mudar(b => inbox.salvarRecorrente({ ...b, id: undefined })));
+  router.patch('/recorrentes/:id', mudar((b, id) => inbox.salvarRecorrente({ ...b, id })));
+  router.delete('/recorrentes/:id', mudar((b, id) => inbox.encerrarRecorrente(id)));
+
+  router.post('/vr/saldo', mudar(b => inbox.informarSaldoVR(b.valor)));
+  router.post('/vr', mudar(b => inbox.mudarVR(b)));
+
+  router.post('/planejadas', mudar(b => inbox.criarPlanejada(b)));
+  router.patch('/planejadas/:id', mudar((b, id) => inbox.mudarPlanejada(id, b)));
+
+  router.post('/plano', mudar(b => inbox.aplicarPlano(b.opcao)));
+  router.delete('/plano', mudar(() => inbox.desfazerPlano()));
+
+  router.post('/bens', mudar(b => inbox.salvarBem({ ...b, id: undefined })));
+  router.patch('/bens/:id', mudar((b, id) => inbox.salvarBem({ ...b, id })));
+  router.delete('/bens/:id', mudar((b, id) => inbox.apagarBem(id)));
+
+  router.get('/carteira', mudar(async () => ({ pessoas: await inbox.estadoCarteira() })));
+}
 
 // ─── POST /api/cache/clear ────────────────────────────────
 // Força recarregamento da planilha na próxima requisição

@@ -5,7 +5,11 @@
 
 const TelegramBot = require('node-telegram-bot-api');
 const cron = require('node-cron');
-const { getContextoCompleto } = require('./sheets');
+const fonte = require('./fonte');
+const { getContextoCompleto } = fonte.noBanco ? fonte : require('./sheets');
+const { avisosDoDia, resumoDaSemana } = require('./mensagens');
+const { lerConfig, gravarConfig } = require('./db');
+const { hojeISO } = require('./ciclo');
 const { gerarInsightDiario, verificarAlertas } = require('./claude');
 const { getBillingMonth, getDiasDecorridos } = require('./ciclo');
 const { botAtivo, registrarHandlers } = require('./bot');
@@ -103,6 +107,14 @@ function agendarAlertas() {
   cron.schedule('0 12 * * *', async () => {
     try {
       const ctx = await getContextoCompleto(getBillingMonth());
+      if (fonte.noBanco) {
+        // Avisos calculados pelo app, só quando algo muda: ver services/mensagens.js.
+        const enviados = await lerConfig('avisosEnviados', {});
+        const { mensagens, registro } = avisosDoDia(ctx, enviados, hojeISO());
+        for (const m of mensagens) await enviarMensagem(m);
+        await gravarConfig('avisosEnviados', registro);
+        return;
+      }
       const { alertas } = await verificarAlertas(ctx);
 
       for (const alerta of alertas) {
@@ -118,6 +130,7 @@ function agendarAlertas() {
   cron.schedule('0 9 * * 1', async () => {
     try {
       const ctx = await getContextoCompleto(getBillingMonth());
+      if (fonte.noBanco) { await enviarMensagem(resumoDaSemana(ctx)); return; }
       const diasPassados = getDiasDecorridos();
       const mediaGastoDia = ctx.totalGasto / diasPassados;
 

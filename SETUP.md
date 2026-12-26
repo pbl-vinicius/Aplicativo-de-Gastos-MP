@@ -9,12 +9,11 @@ Siga estes passos na ordem. Leva ~30 minutos na primeira vez.
 1. Abra o Telegram e procure por **@BotFather**
 2. Envie `/newbot`
 3. Dê um nome: `M&P Finance`
-4. Dê um username (precisa terminar em `bot`): ex. `mpfinance_pablo_bot`
+4. Dê um username (precisa terminar em `bot`): ex. `meu_dindin_bot`
 5. Copie o **token** gerado (formato: `123456789:AAF...`)
 6. Adicione o bot ao grupo "Gastos - M&P" como administrador
 
-> O Chat ID do grupo já está no `.env.example`: `-5298937477`
-> Se precisar confirmar, adicione `@userinfobot` ao grupo e ele vai te dizer o ID.
+> Para descobrir o Chat ID do grupo, adicione `@userinfobot` ao grupo e ele vai te dizer o número.
 
 ---
 
@@ -93,9 +92,10 @@ Abra http://localhost:3000 no navegador. Se o dashboard carregar com os dados da
 1. Acesse https://railway.app e crie uma conta (pode usar o Google)
 2. Clique em **New Project → Deploy from GitHub repo**
    - Faça upload do projeto ou conecte ao GitHub
-3. Vá em **Variables** e adicione todas as variáveis do `.env`
-4. Railway vai gerar uma URL pública (ex: `https://mp-finance-production.up.railway.app`)
-5. Acesse essa URL — o app estará no ar!
+3. No mesmo projeto, clique em **New → Database → PostgreSQL**
+4. No serviço do app, vá em **Variables** e adicione as variáveis do `.env`. Em `DATABASE_URL`, use a referência `${{Postgres.DATABASE_URL}}`
+5. Railway vai gerar uma URL pública (ex: `https://mp-finance-production.up.railway.app`)
+6. Acesse essa URL — o app estará no ar!
 
 > O plano gratuito do Railway inclui 500 horas/mês — mais que suficiente para uso contínuo.
 
