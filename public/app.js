@@ -83,8 +83,15 @@ function mostrar(id) {
   document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'view-' + id));
   $('view-' + id).scrollTop = 0;
   document.querySelector('.app').dataset.tela = id;
+  document.querySelector('.topo').classList.remove('sobre');
   desenharTopo();
 }
+// Depois da capa, a barra do topo acompanha o cinza da tela.
+function pintarTopo() {
+  const tela = document.querySelector('.panel.active'), branca = tela.querySelector('.capa');
+  document.querySelector('.topo').classList.toggle('sobre', Boolean(branca) && tela.scrollTop >= branca.offsetHeight - 1);
+}
+document.addEventListener('scroll', e => { if (e.target.classList && e.target.classList.contains('panel')) pintarTopo(); }, true);
 function goMain(id) {
   if (id === abaAtual && !telaAtual && dados) return $('view-' + id).scrollTo({ top: 0, behavior: 'smooth' }); // tocar de novo volta ao começo
   abaAtual = id; telaAtual = null;
@@ -188,7 +195,10 @@ const maiuscula = t => t.charAt(0).toUpperCase() + t.slice(1);
 const selo = (texto, tipo = '') => `<span class="selo ${tipo}">${texto}</span>`;
 // Título, o número que manda na tela e uma linha de explicação.
 const heroi = (titulo, valor, legenda = '', classe = valor.length > 9 ? 'longo' : '') => `<header class="heroi"><h1>${titulo}</h1><div class="heroi-v ${classe}">${valor}</div>${legenda ? `<p class="heroi-l">${legenda}</p>` : ''}</header>`;
-const bloco = (titulo, corpo, lado = '', acao = '') => `<section class="bloco">${acao ? `<button class="bloco-t" onclick="${acao}"><h2 class="bloco-t" style="margin:0;width:auto">${titulo}</h2>${SETA}</button>` : `<h2 class="bloco-t">${titulo}${lado}</h2>`}${corpo}</section>`;
+// A capa branca abre a tela com o número; abaixo dela o fundo é cinza e cada assunto fica em um cartão branco.
+const capa = html => `<div class="capa">${html}</div>`;
+const cartao = html => `<section class="cartao">${html}</section>`;
+const bloco = (titulo, corpo, lado = '', acao = '', tipo = 'cartao') => `<section class="bloco ${tipo}">${acao ? `<button class="bloco-t" onclick="${acao}"><h2 class="bloco-t" style="margin:0;width:auto">${titulo}</h2>${SETA}</button>` : `<h2 class="bloco-t">${titulo}${lado}</h2>`}${corpo}</section>`;
 const aoLado = texto => `<span class="lado">${texto}</span>`;
 const mais = (acao, rotulo) => `<button class="lado" onclick="${acao}" aria-label="${rotulo}">${ic('plus')}</button>`;
 const medidor = (pct, tipo = '') => `<span class="medidor" style="display:block" role="img" aria-label="${Math.round(pct)}%"><i class="${tipo}" style="width:${Math.max(0, Math.min(100, pct))}%${pct > 0 ? '' : ';min-width:0'}"></i></span>`;
@@ -216,7 +226,7 @@ function nomeDoDia(iso, curto) {
 function porDia(itens) {
   const grupos = [];
   itens.forEach(t => { const dia = nomeDoDia(t.data); if (!grupos.length || grupos.at(-1).dia !== dia) grupos.push({ dia, itens: [] }); grupos.at(-1).itens.push(t); });
-  return grupos.map(g => `<div class="dia">${g.dia}</div>${g.itens.map(t => linhaGasto(t, g.dia === 'Ainda vai cair')).join('')}`).join('');
+  return grupos.map(g => `<h3 class="dia">${g.dia}</h3>${cartao(g.itens.map(t => linhaGasto(t, g.dia === 'Ainda vai cair')).join(''))}`).join('');
 }
 
 // ── Início ───────────────────────────────────────────────────
@@ -252,18 +262,18 @@ function abrirGrupo(i) {
 }
 function renderHome() {
   const d = dados, s = d.semana, hoje = hojeISO(), passados = doMes.lista.filter(t => t.data && t.data <= hoje), vem = doMes.lista.filter(t => t.data > hoje);
-  $('home-body').innerHTML = `
+  $('home-body').innerHTML = `<div class="capa">
     <header class="heroi"><h1 id="curva-t"></h1><div class="heroi-v" id="curva-val"></div><button class="heroi-l" id="curva-lbl" onclick="openSub('plano','Plano do mês')"></button></header>
     <div class="curva" id="curva"></div>
     <div class="eixo"><span>${dm(d.cicloInicio)}</span><span class="${foraDaRota() ? 'ruim' : ''}">${dm(d.cicloFim)}: ${d.previsao.sobraProjetada >= 0 ? 'devem sobrar' : 'devem faltar'} ${brl0(Math.abs(d.previsao.sobraProjetada))}</span></div>
-    ${avisoDoMes()}
-    <section class="bloco perto">
+    ${avisoDoMes()}</div>
+    <section class="cartao">
       ${linha({ cara: 'calendar-blank', nome: 'Esta semana', sub: s.resta >= 0 ? 'para gastar até ' + dm(s.ate) : 'passou ' + brl0(-s.resta), valor: brl0(Math.max(0, s.resta)), acao: "abrirParte('extrato')" })}
       ${linhaDoVale()}
     </section>
     ${bloco('Gastos', passados.slice(0, 5).map(t => linhaGasto(t)).join('') || '<p class="vazio">Nenhuma compra neste mês ainda. O que passar na Carteira aparece aqui.</p>', '', "abrirParte('extrato')")}
     ${d.ateAqui.grupos.length ? bloco('Onde mais saiu', d.ateAqui.grupos.slice(0, 4).map(linhaDoGrupo).join(''), '', "abrirParte('categorias')") : ''}
-    ${d.aprendizados.length ? bloco('O que notei', `<div class="fila">${d.aprendizados.map(a => `<article class="dica"><h3>${esc(a.titulo)}</h3><p>${esc(a.detalhe)}</p></article>`).join('')}</div>`) : ''}
+    ${d.aprendizados.length ? bloco('O que notei', `<div class="fila">${d.aprendizados.map(a => `<article class="dica"><h3>${esc(a.titulo)}</h3><p>${esc(a.detalhe)}</p></article>`).join('')}</div>`, '', '', 'livre') : ''}
     ${vem.length ? bloco('Ainda vai cair', vem.slice(0, 4).map(t => linhaGasto(t)).join(''), aoLado(brl0(vem.reduce((t, x) => t + x.valor, 0)))) : ''}`;
   desenharCurva();
 }
@@ -272,7 +282,7 @@ const mudou = b => b.historico.length < 2 ? 0 : b.historico.at(-1).valor - b.his
 
 // ── Linha do mês ─────────────────────────────────────────────
 // O que dá para gastar, já sem o que é para guardar, dia a dia até hoje; depois, a previsão até o fim.
-const COMECO = 5.5, CHEGADA = 94.5; // % da largura: o primeiro e o último dia ficam alinhados com o texto
+const COMECO = 6.1, CHEGADA = 93.9; // % da largura: o primeiro e o último dia ficam alinhados com o texto
 function calcular(d) {
   const real = d.saldos.dias, total = d.previsao.totalDias, hoje = real.length - 1, fim = d.previsao.sobraProjetada - Math.max(0, d.metaEconomia), restam = total - 1 - hoje;
   const c = { inicio: Date.parse(d.cicloInicio + 'T00:00:00Z'), total, hoje, real, dia: i => i <= hoje ? real[i] : real[hoje] + (fim - real[hoje]) * (i - hoje) / restam };
@@ -349,7 +359,7 @@ document.addEventListener('pointermove', apontar);
 let nPend = 0, nAvisos = 0;
 const conferir = () => Promise.all([carregarPendentes(), carregarAvisos()]);
 function atualizarSino() {
-  $('pend-vazio').innerHTML = nPend + nAvisos ? '' : '<p class="vazio" style="padding:0 var(--lado)">Tudo em dia. Nada para categorizar nem conferir.</p>';
+  $('pend-vazio').innerHTML = nPend + nAvisos ? '' : '<p class="vazio fora">Tudo em dia. Nada para categorizar nem conferir.</p>';
   if (!telaAtual) desenharTopo();
 }
 async function carregarPendentes() {
@@ -394,10 +404,11 @@ const abrirFixos = () => abrirParte('fixos');
 function renderGastos() {
   const v = vista;
   verTodos = false;
-  $('gastos-body').innerHTML = `
+  $('gastos-body').innerHTML = `<div class="capa">
     ${heroi(seletorDeMes(), brl0(v.total), v.atual ? 'gastos ou já comprometidos' : 'gastos no mês')}
     <div class="botoes dentro" role="group" aria-label="O que ver">${[['extrato', 'Extrato'], ['categorias', 'Categorias'], ['fixos', 'Fixos']].map(([id, n]) => `<button data-parte="${id}" class="chip ${id === parteGastos ? 'on' : ''}" onclick="trocarParte('${id}')">${n}</button>`).join('')}</div>
-    <div class="corpo" id="parte"></div>`;
+    <div class="dentro" id="parte-topo"></div></div>
+    <div id="parte"></div>`;
   return PARTES[parteGastos]();
 }
 const PARTES = { extrato: () => renderExtrato(), categorias: () => renderCategorias(), fixos: () => renderFixos() };
@@ -414,8 +425,8 @@ async function trocarMes(mes) {
   } catch (e) { toast(e.message); }
 }
 function renderExtrato() {
+  $('parte-topo').innerHTML = '<input class="busca" style="margin-top:20px" id="busca" type="search" placeholder="Buscar" oninput="listarGastos()" aria-label="Buscar gasto, categoria ou pessoa"/>';
   $('parte').innerHTML = `
-    <input class="busca" style="margin-top:24px" id="busca" type="search" placeholder="Buscar" oninput="listarGastos()" aria-label="Buscar gasto, categoria ou pessoa"/>
     <div id="lista-gastos"></div>
     ${vista.nVR ? `<p class="texto-c">${plural(vista.nVR, 'compra foi paga', 'compras foram pagas')} com o vale (${brl0(vista.totalVR)}) e ${vista.nVR === 1 ? 'não entra' : 'não entram'} no total.</p>` : ''}`;
   listarGastos();
@@ -424,16 +435,16 @@ function listarGastos() {
   const termo = ($('busca').value || '').trim().toLowerCase();
   const todos = vista.lista.filter(t => !termo || [t.descricao, t.categoria, t.quem, t.evento].join(' ').toLowerCase().includes(termo));
   const mostrados = verTodos || termo ? todos : todos.slice(0, 15);
-  $('lista-gastos').innerHTML = (mostrados.length ? porDia(mostrados) : `<p class="vazio" style="margin-top:28px">${termo ? 'Nada encontrado.' : 'Nenhum gasto neste mês.'}</p>`)
-    + (todos.length > mostrados.length ? `<button class="f-btn sec-b" onclick="verTodos=true;listarGastos()">Ver todos os ${todos.length}</button>` : '');
+  $('lista-gastos').innerHTML = (mostrados.length ? porDia(mostrados) : `<p class="vazio fora">${termo ? 'Nada encontrado.' : 'Nenhum gasto neste mês.'}</p>`)
+    + (todos.length > mostrados.length ? `<div class="fora"><button class="f-btn sec-b" onclick="verTodos=true;listarGastos()">Ver todos os ${todos.length}</button></div>` : '');
 }
 function renderCategorias() {
   const v = vista, semanas = v.atual ? dados.semana.semanas.map(s => ({ rotulo: dm(s.de), nome: `${dm(s.de)} a ${dm(s.ate)}`, valor: s.gasto, atual: s.atual })) : [];
-  if (!v.cats.length) { $('parte').innerHTML = '<p class="vazio" style="margin-top:28px">Nenhum gasto neste mês.</p>'; return; }
+  $('parte-topo').innerHTML = v.cats.length ? '<div id="rosca-cat"></div>' : '';
+  if (!v.cats.length) { $('parte').innerHTML = '<p class="vazio fora">Nenhum gasto neste mês.</p>'; return; }
   const quantas = v.cats.length > MAX_FATIAS ? MAX_FATIAS - 1 : v.cats.length, resto = v.cats.slice(quantas).reduce((s, c) => s + c.valor, 0);
   $('parte').innerHTML = `
-    <div id="rosca-cat"></div>
-    <div style="margin-top:20px">${v.cats.map((k, i) => linha({ cara: aparencia(k.nome), nome: esc(curta(k.nome)), sub: Math.max(1, Math.round(k.valor / v.positivos * 100)) + '% do mês', valor: brl0(k.valor), acao: `abrirCategoria(${i})` })).join('')}</div>
+    ${cartao(v.cats.map((k, i) => linha({ cara: aparencia(k.nome), nome: esc(curta(k.nome)), sub: Math.max(1, Math.round(k.valor / v.positivos * 100)) + '% do mês', valor: brl0(k.valor), acao: `abrirCategoria(${i})` })).join(''))}
     ${v.eventos.length ? bloco('Viagens e festas', v.eventos.map((e, i) => linha({ cara: 'confetti', nome: esc(e.nome), sub: 'já está no total', valor: brl0(e.valor), acao: `abrirEvento(${i})` })).join('')) : ''}
     ${semanas.length ? bloco('Semana a semana', colunas(semanas, 'sem', 'de')) : ''}`;
   porRosca('rosca-cat', [...v.cats.slice(0, quantas).map((k, i) => ({ nome: curta(k.nome), valor: k.valor, acao: () => abrirCategoria(i) })), ...(resto > 0 ? [{ nome: 'Outras', valor: resto }] : [])], 'Gastos do mês por categoria');
@@ -469,10 +480,10 @@ function renderLista() {
   const serie = hist ? Object.keys(dados.historico).map(m => ({ rotulo: m, nome: mesDoHistorico(m), valor: hist[m] || 0, atual: m === dados.mes })).slice(-6) : [];
   const estado = limite <= 0 ? '' : total > limite ? `, ${brl0(total - limite)} acima do limite` : `, restam ${brl0(limite - total)} do limite`;
   $('lista-body').innerHTML = `
-    ${heroi(esc(telaAtual.titulo), brl0(total), (compras ? 'em compras de ' : 'em ') + nomeMes(vista.mes) + estado)}
-    ${categoria && !compras && vista.atual && categoria !== 'Sem categoria' ? `<div class="botoes dentro"><button class="chip" onclick="abrirLimite(telaAtual.arg.categoria)">${limite > 0 ? 'Mudar limite' : 'Definir limite'}</button></div>` : ''}
-    <div class="corpo">
-      <div class="dias">${porDia(itens) || '<p class="vazio" style="margin-top:28px">Sem gastos.</p>'}</div>
+    <div class="capa">${heroi(esc(telaAtual.titulo), brl0(total), (compras ? 'em compras de ' : 'em ') + nomeMes(vista.mes) + estado)}
+    ${categoria && !compras && vista.atual && categoria !== 'Sem categoria' ? `<div class="botoes dentro"><button class="chip" onclick="abrirLimite(telaAtual.arg.categoria)">${limite > 0 ? 'Mudar limite' : 'Definir limite'}</button></div>` : ''}</div>
+    <div>
+      ${porDia(itens) || '<p class="vazio fora">Sem gastos.</p>'}
       ${serie.length > 1 ? bloco('Mês a mês', colunas(serie, 'catbar', 'em')) : ''}
     </div>`;
   const mes = serie.findIndex(m => MESES.indexOf(m.nome) === Number(vista.mes.slice(5, 7)) - 1);
@@ -499,8 +510,8 @@ function renderLimites() {
     cara: aparencia(it.nome), nome: it.nome, valor: it.gasto, pct: it.limite > 0 ? it.pct : null, ruim: it.pct >= 100,
     esquerda: it.limite > 0 ? 'de ' + brl0(it.limite) : 'sem limite', direita: 'previsto ' + brl0(it.previsto), acao: `abrirLimite(listaLimites[${listaLimites.indexOf(it)}].nome)`,
   })).join('');
-  $('limites-body').innerHTML = `<h1 class="titulo-t">Limites</h1><div class="corpo">
-    ${com.length ? itens(com) : '<p class="vazio">Toque em uma categoria para dizer até quanto ela pode ir no mês.</p>'}
+  $('limites-body').innerHTML = `${capa('<h1 class="titulo-t">Limites</h1>')}<div>
+    ${cartao(com.length ? itens(com) : '<p class="vazio">Toque em uma categoria para dizer até quanto ela pode ir no mês.</p>')}
     ${sem.length ? bloco('Sem limite', itens(sem)) : ''}</div>`;
 }
 
@@ -536,14 +547,14 @@ function saidas() {
       ${o.id === 'adiar' ? `<ul>${o.compras.map(c => `<li><span>${esc(c.descricao)}</span><b>${brl0(c.valor)}</b></li>`).join('')}</ul>` : ''}
       ${o.id === 'meta' ? `<p>Guardar ${brl0(o.novaMeta)} em vez de ${brl0(d.metaEconomia)}.${o.faltaPara > 0 ? ` Faltariam ${brl0(o.faltaPara)} para a ${esc(o.paraQue)}, que teriam de sair do que já está guardado.` : ''}</p>` : ''}
       <button class="f-btn" style="margin-top:20px" onclick="escolherPlano('${o.id}', this)">Seguir por aqui</button>
-    </article>`).join(''));
+    </article>`).join(''), '', '', 'livre');
 }
 const dePara = (de, para) => `<span class="de-para">${de}${ic('arrow-right')}${para}</span>`;
 function renderPlano() {
   const d = dados, p = d.previsao, diaADia = p.categorias.reduce((s, c) => s + c.restante, 0);
   $('plano-body').innerHTML = `
-    ${heroi(p.sobraProjetada >= 0 ? `Sobra de ${nomeMes(d.mesChave)}` : `Falta em ${nomeMes(d.mesChave)}`, brl0(Math.abs(p.sobraProjetada)), fraseDaRota())}
-    <div class="corpo">
+    ${capa(heroi(p.sobraProjetada >= 0 ? `Sobra de ${nomeMes(d.mesChave)}` : `Falta em ${nomeMes(d.mesChave)}`, brl0(Math.abs(p.sobraProjetada)), fraseDaRota()))}
+    <div>
     ${saidas()}
     ${bloco('A conta do mês', `
       ${conta('Receita', brl0(d.receita), d.rendas.length > 1 ? d.rendas.map(r => esc(r.nome)).join(' e ') : '')}
@@ -590,11 +601,11 @@ function renderMetas() {
   const d = dados, metas = d.bens.filter(b => b.tipo !== 'investimento').sort((a, b) => (b.tipo === 'reserva') - (a.tipo === 'reserva')), p = d.previsao;
   const serie = Object.keys(d.historico).map(m => ({ rotulo: m, nome: mesDoHistorico(m), valor: d.historico[m].balanco, atual: m === d.mes })).filter(m => !m.atual && d.historico[m.rotulo].receita > 0).slice(-6);
   const estado = p.sobraProjetada >= d.metaEconomia ? `deve fechar, com sobra de ${brl0(p.sobraProjetada)}` : d.saidas.situacao === 'ok' ? `quase fecha, com sobra de ${brl0(p.sobraProjetada)}` : `faltam ${brl0(d.metaEconomia - p.sobraProjetada)} para fechar`;
-  $('metas-body').innerHTML = `
+  $('metas-body').innerHTML = `<div class="capa">
     ${heroi('Guardar em ' + nomeMes(d.mesChave), d.metaEconomia > 0 ? brl0(d.metaEconomia) : 'Sem meta', d.metaEconomia > 0 ? estado : 'diga quanto vocês querem guardar')}
-    <div class="botoes dentro"><button class="chip" onclick="abrirMeta()">${d.metaEconomia > 0 ? 'Mudar' : 'Definir'}</button><button class="chip" onclick="openSub('plano','Plano do mês')">Ver plano</button></div>
-    <div class="fila" style="margin-top:40px">${metas.map(cartaoMeta).join('')}</div>
-    <div class="corpo"><button class="f-btn sec-b" onclick="abrirBem(null,'compra')">Criar outra meta</button>
+    <div class="botoes dentro"><button class="chip" onclick="abrirMeta()">${d.metaEconomia > 0 ? 'Mudar' : 'Definir'}</button><button class="chip" onclick="openSub('plano','Plano do mês')">Ver plano</button></div></div>
+    <div class="fila">${metas.map(cartaoMeta).join('')}</div>
+    <div><div class="fora"><button class="f-btn sec-b" onclick="abrirBem(null,'compra')">Criar outra meta</button></div>
     ${bloco('Compras planejadas', d.planejadas.length ? d.planejadas.map(c => linha({ cara: 'tote-simple', nome: esc(c.descricao), sub: c.mes === d.mesChave ? 'neste mês, já separado' : 'para ' + mesAno(c.mes), valor: brl0(c.valor), acao: `abrirPlanejada(${c.id})` })).join('')
       : '<p class="vazio">Vai comprar algo maior? Coloque aqui e o valor já sai do que dá para gastar.</p>', mais('abrirPlanejada()', 'Adicionar compra planejada'))}
     ${serie.length > 1 ? bloco('Quanto sobrou', colunas(serie, 'sobra', 'em')) : ''}</div>`;
@@ -614,13 +625,13 @@ function renderBem() {
   if (mensais.length) linhas.push(conta('Parcela do mês', brl0(mensais[0].valor), `${dm(mensais[0].data)}, faltam ${mensais.length}`));
   if (b.total) linhas.push(conta('Preço total', brl0(b.total), `${Math.round(b.valor / b.total * 100)}% pago`));
   $('bem-body').innerHTML = `
-    ${heroi(esc(b.nome), brl0(b.valor || 0), b.alvo && falta ? `de ${brl0(b.alvo)}${b.proximos ? ' até as chaves' : ''}` : b.alvo ? 'completa' : 'até agora')}
-    <div class="corpo">
-      ${b.pct === null && !ilustraDe(b) ? '' : `<div class="figura-g">${figura(b)}</div>`}
-      ${linhas.length ? `<div style="margin-top:24px">${linhas.join('')}</div>` : ''}
+    <div class="capa">${heroi(esc(b.nome), brl0(b.valor || 0), b.alvo && falta ? `de ${brl0(b.alvo)}${b.proximos ? ' até as chaves' : ''}` : b.alvo ? 'completa' : 'até agora')}
+      ${b.pct === null && !ilustraDe(b) ? '' : `<div class="figura-g">${figura(b)}</div>`}</div>
+    <div>
+      ${linhas.length ? cartao(linhas.join('')) : ''}
       ${grandes.length ? bloco('Parcelas grandes', grandes.map(p => linha({ nome: esc(p.nome), sub: `${dm(p.data)} de ${p.data.slice(0, 4)}${p.pagaCom ? ', com ' + esc(p.pagaCom) : ''}`, valor: brl0(p.valor), solto: true })).join('')) : ''}
       ${b.contadas ? `<p class="texto-c">Já conta ${plural(b.contadas, 'parcela que venceu', 'parcelas que venceram')} depois de ${dm(b.atualizadoEm)}.</p>` : b.atualizadoEm ? `<p class="texto-c">Atualizado em ${dm(b.atualizadoEm)}.</p>` : ''}
-      <button class="f-btn" onclick="abrirBem(${b.id})">Atualizar valor</button>
+      <div class="fora"><button class="f-btn" onclick="abrirBem(${b.id})">Atualizar valor</button></div>
     </div>`;
   pintarAneis();
 }
@@ -633,13 +644,12 @@ function renderCasa(b) {
   const bolso = (x, vazio) => (!x ? vazio : x.lugar ? 'em ' + esc(x.lugar) : 'anotado em ' + dm(x.em));
   const parte = (v, c) => (v > 0 ? `<i class="${c}" style="flex-grow:${v / b.alvo}"></i>` : '');
   $('bem-body').innerHTML = `
-    ${heroi(esc(b.nome), brl0(b.valor), `já pagos, de ${brl0(b.alvo)} até as chaves`)}
-    <div class="corpo">
-      <div class="figura-g">${figura(b)}</div>
-      <div class="partes fina" role="img" aria-label="${brl0(b.valor)} pagos, ${brl0(p)} guardados e ${brl0(falta)} a juntar">${parte(b.valor, 'pago')}${parte(p, 'guardado')}${parte(falta, 'falta')}</div>
+    ${capa(heroi(esc(b.nome), brl0(b.valor), `já pagos, de ${brl0(b.alvo)} até as chaves`) + `<div class="figura-g">${figura(b)}</div>`)}
+    <div>
+      <section class="cartao"><div class="partes fina" role="img" aria-label="${brl0(b.valor)} pagos, ${brl0(p)} guardados e ${brl0(falta)} a juntar">${parte(b.valor, 'pago')}${parte(p, 'guardado')}${parte(falta, 'falta')}</div>
       ${linha({ nome: cor('pago', 'Já pago'), sub: 'entrada, corretagem e parcelas', valor: brl0(b.valor), acao: `abrirBem(${b.id})` })}
       ${linha({ nome: cor('guardado', 'Guardado para as parcelas'), sub: bolso(parcelas, 'o que já está separado'), valor: parcelas ? brl0(p) : informar, acao: `abrirGuardado(${b.id}, 'parcelas')` })}
-      ${linha({ nome: cor('falta', 'Falta juntar'), sub: `até ${mesAno(b.chaves.em)}`, valor: brl0(falta) })}
+      ${linha({ nome: cor('falta', 'Falta juntar'), sub: `até ${mesAno(b.chaves.em)}`, valor: brl0(falta) })}</section>
       ${bloco('Nas chaves', `
         ${linha({ nome: 'Saldo da construtora', sub: 'iria todo para o financiamento', valor: brl0(b.chaves.valor) })}
         ${linha({ nome: 'Correção até lá', sub: 'INCC estimado em 6,6% ao ano', valor: '+ ' + brl0(b.chaves.correcao) })}
@@ -677,13 +687,13 @@ const foraDaqui = b => (b.guardado ? [b.guardado.parcelas, b.guardado.chaves] : 
 function renderInvestir() {
   const inv = dados.bens.filter(b => b.tipo === 'investimento').sort((a, b) => (b.valor || 0) - (a.valor || 0)), com = inv.filter(b => b.valor > 0);
   const grandes = dados.bens.filter(b => b.tipo !== 'investimento'), total = inv.reduce((s, b) => s + (b.valor || 0), 0), dif = inv.reduce((s, b) => s + mudou(b), 0), ultima = inv.map(b => b.atualizadoEm || '').sort().at(-1);
-  $('investir-body').innerHTML = `
+  $('investir-body').innerHTML = `<div class="capa">
     ${heroi('Investimentos', brl0(total), Math.abs(dif) >= 1 ? `${dif > 0 ? '+' : '-'}${brl0(Math.abs(dif))} desde a última vez` : ultima ? 'valores de ' + dm(ultima) : 'informe os valores uma vez por mês')}
-    <div class="corpo">
-      ${com.length > 1 ? '<div id="rosca-inv"></div>' : ''}
-      <div style="margin-top:20px">${inv.map(b => { const m = mudou(b); return linha({ cara: aparenciaDoBem(b), nome: esc(b.nome), sub: b.separado ? brl0(b.separado) + ' são da casa' : b.valor ? Math.round(b.valor / total * 100) + '% do total' : 'sem valor ainda', valor: b.valor === null ? '<i class="chip-mini">Informar</i>' : brl0(b.valor), abaixo: Math.abs(m) >= 1 ? (m > 0 ? '+' : '-') + brl0(Math.abs(m)) : '', acao: `abrirBem(${b.id})` }); }).join('') || '<p class="vazio">Nenhum investimento cadastrado.</p>'}</div>
+    ${com.length > 1 ? '<div class="dentro"><div id="rosca-inv"></div></div>' : ''}</div>
+    <div>
+      <section class="cartao">${inv.map(b => { const m = mudou(b); return linha({ cara: aparenciaDoBem(b), nome: esc(b.nome), sub: b.separado ? brl0(b.separado) + ' são da casa' : b.valor ? Math.round(b.valor / total * 100) + '% do total' : 'sem valor ainda', valor: b.valor === null ? '<i class="chip-mini">Informar</i>' : brl0(b.valor), abaixo: Math.abs(m) >= 1 ? (m > 0 ? '+' : '-') + brl0(Math.abs(m)) : '', acao: `abrirBem(${b.id})` }); }).join('') || '<p class="vazio">Nenhum investimento cadastrado.</p>'}
       <div class="botoes"><button class="f-btn sec-b" onclick="abrirBem(null,'investimento')">Adicionar</button><button class="f-btn" onclick="abrirValores()"${inv.length ? '' : ' disabled'}>Atualizar</button></div>
-      ${inv.some(b => b.valor === null || b.dias > 45) ? '<p class="texto-c">Há valor antigo aqui. Atualizar uma vez por mês já basta.</p>' : ''}
+      ${inv.some(b => b.valor === null || b.dias > 45) ? '<p class="texto-c">Há valor antigo aqui. Atualizar uma vez por mês já basta.</p>' : ''}</section>
       ${grandes.length ? bloco('Reserva e bens', grandes.map(b => linha({ cara: aparenciaDoBem(b), extra: b.pct === null ? '' : anel(b.pct), nome: esc(b.nome), sub: b.pct === null ? '' : b.tipo === 'reserva' ? (b.pct >= 100 ? 'Completa' : b.pct + '% do alvo') : b.pct + '% pago', valor: brl0(b.valor || 0), acao: `abrirMetaDe(${b.id})` })).join('')
         + `<p class="texto-c">Com os investimentos, vocês têm ${brl0(total + grandes.reduce((s, b) => s + (b.valor || 0) + foraDaqui(b), 0))} de patrimônio.</p>`) : ''}
     </div>`;
@@ -927,9 +937,9 @@ async function renderFixos() {
   await buscarRecorrentes();
   if (parteGastos !== 'fixos' || !$('parte')) return;
   const saem = recorrentes.filter(r => !r.futuro && r.tipo !== 'renda').reduce((s, r) => s + valorAtual(r), 0);
+  $('parte-topo').innerHTML = `<div style="margin-top:20px">${linha({ nome: 'Sai todo mês', valor: brl0(saem), classe: 'total sem-fio' })}</div>
+    <button class="f-btn sec-b" onclick="abrirRecorrente()">Adicionar</button>`;
   $('parte').innerHTML = `
-    <div style="margin-top:24px">${linha({ nome: 'Sai todo mês', valor: brl0(saem), classe: 'total sem-fio' })}</div>
-    <button class="f-btn sec-b" onclick="abrirRecorrente()">Adicionar</button>
     ${TIPOS_FIXOS.map(([tipo, titulo]) => {
       const itens = recorrentes.filter(r => r.tipo === tipo).sort((a, b) => valorAtual(b) - valorAtual(a));
       return !itens.length ? '' : bloco(titulo, itens.map(r => linha({
@@ -992,9 +1002,9 @@ async function runSim() {
     simulada = { descricao, valor };
     const titulo = { ok: 'Cabe no mês', warning: 'Cabe, mas a meta não fecha', danger: 'Não cabe neste mês' }[d.status];
     $('sim-result').innerHTML = `
-      <div class="resposta"><h2>${titulo}</h2><p>${d.previstoDepois >= 0 ? 'Sobram' : 'Faltam'} ${brl0(Math.abs(d.previstoDepois))} no fim do mês${d.meta > 0 ? `, com meta de ${brl0(d.meta)}` : ''}.</p></div>
+      <section class="cartao"><div class="resposta"><h2>${titulo}</h2><p>${d.previstoDepois >= 0 ? 'Sobram' : 'Faltam'} ${brl0(Math.abs(d.previstoDepois))} no fim do mês${d.meta > 0 ? `, com meta de ${brl0(d.meta)}` : ''}.</p></div>
       ${conta('Sobra prevista', dePara(brl0(d.previstoAntes), brl0(d.previstoDepois)))}${conta('Por dia', dePara(brl0(d.limiteAntes), brl0(d.limiteDepois)), `por ${plural(d.diasRestantes, 'dia', 'dias')}`)}
-      <button class="f-btn sec-b" onclick="abrirPlanejada(null, simulada)">Planejar essa compra</button>
+      <button class="f-btn sec-b" onclick="abrirPlanejada(null, simulada)">Planejar essa compra</button></section>
       ${d.topCats.length ? bloco('Para fechar a meta mesmo assim', d.topCats.map(c => linha({ cara: aparencia(c.nome), nome: esc(curta(c.nome)), sub: 'hoje perto de ' + brl0(c.val) + ' por semana', valor: brl0(c.corte) + ' a menos' })).join('')) : ''}`;
   } catch (e) { $('sim-result').innerHTML = `<div class="loading">${esc(e.message)}</div>`; }
 }

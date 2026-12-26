@@ -26,8 +26,8 @@
 
   <!-- Telas internas -->
   <div id="view-mais" class="panel"><div>
-    <h1 class="titulo-t">Mais</h1>
-    <div class="corpo">
+    <div class="capa"><h1 class="titulo-t">Mais</h1></div>
+    <div class="cartao">
       <button class="linha" onclick="openSub('chat','Chat')"><span class="bola"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-chat-circle"/></svg></span><span class="meio"><span class="n" style="display:block">Chat</span><span class="s" style="display:block">Pergunte sobre o dinheiro de vocês</span></span><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-caret-right"/></svg></button>
       <button class="linha" onclick="openSub('simulacao','Simular compra')"><span class="bola"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-calculator"/></svg></span><span class="meio"><span class="n" style="display:block">Simular compra</span><span class="s" style="display:block">Veja se cabe antes de comprar</span></span><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-caret-right"/></svg></button>
       <button class="linha" onclick="openSub('plano','Plano do mês')"><span class="bola"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-calendar-blank"/></svg></span><span class="meio"><span class="n" style="display:block">Plano do mês</span><span class="s" style="display:block">A conta até o fim da fatura</span></span><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-caret-right"/></svg></button>
@@ -41,18 +41,18 @@
   <div id="view-plano" class="panel"><div id="plano-body"></div></div>
   <div id="view-limites" class="panel"><div id="limites-body"></div></div>
   <div id="view-bem" class="panel"><div id="bem-body"></div></div>
-  <div id="view-pendencias" class="panel"><div class="pend"><h1 class="titulo-t">Para conferir</h1><div id="pend-vazio"></div><div id="pendentes"></div><div id="avisos"></div></div></div>
+  <div id="view-pendencias" class="panel"><div class="pend"><div class="capa"><h1 class="titulo-t">Para conferir</h1></div><div id="pend-vazio"></div><div id="pendentes"></div><div id="avisos"></div></div></div>
 
   <div id="view-simulacao" class="panel"><div>
-    <h1 class="titulo-t">Simular compra</h1>
-    <div class="corpo">
+    <div class="capa"><h1 class="titulo-t">Simular compra</h1></div>
+    <div class="cartao">
       <label class="f-lbl" for="sim-desc" style="margin-top:8px">O que vocês querem comprar?</label>
       <input class="f-inp" id="sim-desc" maxlength="60" placeholder="ex: Viagem para Gramado"/>
       <label class="f-lbl" for="sim-val">Quanto custa?</label>
       <input class="f-inp" id="sim-val" inputmode="decimal" placeholder="R$ 0" onkeydown="if(event.key==='Enter')runSim()"/>
       <button class="f-btn" onclick="runSim()">Ver se cabe</button>
-      <div id="sim-result"></div>
     </div>
+    <div id="sim-result"></div>
   </div></div>
 
   <div id="view-chat" class="panel"><div class="corpo">
@@ -75,29 +75,29 @@
   </div></div>
 
   <div id="view-categorias" class="panel"><div>
-    <h1 class="titulo-t">Categorias</h1>
-    <div class="corpo">
+    <div class="capa"><h1 class="titulo-t">Categorias</h1></div>
+    <div class="cartao">
       <label class="f-lbl" for="cat-nome" style="margin-top:8px">Nova categoria</label>
       <input class="f-inp" id="cat-nome" maxlength="30" placeholder="ex: Pets" onkeydown="if(event.key==='Enter')criarCategoria()"/>
       <p class="nota">Aparece aqui e nos botões do Telegram.</p>
       <button class="f-btn" id="cat-btn" onclick="criarCategoria()">Criar</button>
       <div class="f-msg" id="cat-msg"></div>
-      <div id="cat-lista" style="margin-top:32px"></div>
     </div>
+    <div class="cartao" id="cat-lista"></div>
   </div></div>
 
   <div id="view-ajustes" class="panel"><div>
-    <h1 class="titulo-t">Ajustes</h1>
-    <div class="corpo">
-      <section id="aj-vr" style="margin-top:16px"></section>
-      <section class="bloco" id="aj-carteira"></section>
-      <section class="bloco">
+    <div class="capa"><h1 class="titulo-t">Ajustes</h1></div>
+    <div>
+      <section class="bloco cartao" id="aj-vr"></section>
+      <section class="bloco cartao" id="aj-carteira"></section>
+      <section class="bloco cartao">
         <h2 class="bloco-t">Telegram</h2>
         <p class="nota" style="margin-top:0">O grupo recebe o resumo do dia, o limite da semana na segunda e um aviso quando o mês sai da rota.</p>
         <button class="f-btn sec-b" onclick="testTelegram()">Enviar mensagem de teste</button>
         <div class="f-msg" id="tg-st"></div>
       </section>
-      <section class="bloco">
+      <section class="bloco cartao">
         <h2 class="bloco-t">Planilha</h2>
         <p class="nota" style="margin-top:0">As abas "DinDin Resumo" e "DinDin Gastos" são uma cópia do app, atualizada a cada mudança. O que for editado nelas não volta para cá.</p>
       </section>

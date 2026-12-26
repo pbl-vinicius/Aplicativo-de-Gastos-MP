@@ -1,18 +1,19 @@
 /* Inter (licença aberta, em /fonts). O tamanho óptico muda o desenho nos números grandes. */
 @font-face { font-family: 'Inter'; src: url('/fonts/inter.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
 
-/* Tudo é preto, branco e cinza neutro. O rosa aparece só no que está vivo: a linha do mês, a fatia escolhida,
+/* Dois planos: a capa branca, com o número, e a tela cinza, com um cartão branco por assunto. Sem sombra.
+   Tudo é preto, branco e cinza neutro. O rosa aparece só no que está vivo: a linha do mês, a fatia escolhida,
    o quanto falta de uma meta e o ponto do sino. O laranja só diz que o mês saiu da rota. */
 :root {
-  --fundo: #fff; --tinta: #0a0a0a; --cinza: #6b6b6b; --quieto: #8c8c8c;
+  --fundo: #fff; --tela: #f0f0f2; --tinta: #0a0a0a; --cinza: #6b6b6b; --quieto: #8c8c8c;
   --claro: #f3f3f3; --trilha: #e6e6e6; --fio: #ebebeb; --toque: #f7f7f7;
   --rosa: #f5057f; --alerta: #ff7a00; --alerta-f: #fff2e6; --alerta-t: #9a4600;
-  --lado: 20px; --base: calc(env(safe-area-inset-bottom, 0px) + 16px); --topo: calc(env(safe-area-inset-top, 0px) + 60px);
+  --lado: 24px; --borda: 10px; --dentro: 14px; --base: calc(env(safe-area-inset-bottom, 0px) + 16px); --topo: calc(env(safe-area-inset-top, 0px) + 60px);
   --mola: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
-html, body { height: 100%; background: var(--fundo); color: var(--tinta); font: 400 15px/1.35 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-optical-sizing: auto; letter-spacing: -0.008em; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; overflow: hidden; }
+html, body { height: 100%; background: var(--tela); color: var(--tinta); font: 400 15px/1.35 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-optical-sizing: auto; letter-spacing: -0.008em; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; overflow: hidden; }
 button, input, select { font: inherit; letter-spacing: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 0; text-align: inherit; }
 h1, h2, h3, b { font-weight: 600; }
@@ -26,8 +27,9 @@ svg { display: block; }
 .heroi-v:not(.texto), .v, .lado, .rosca b, .meta-v, .colunas-v { font-kerning: none; }
 
 /* Topo: foto ou voltar de um lado, sino do outro */
-.topo { position: absolute; inset: 0 0 auto; z-index: 20; height: var(--topo); padding: env(safe-area-inset-top, 0px) var(--lado) 0; display: flex; align-items: center; justify-content: space-between; background: var(--fundo); }
-.redondo { position: relative; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--claro); }
+.topo { position: absolute; inset: 0 0 auto; z-index: 20; height: var(--topo); padding: env(safe-area-inset-top, 0px) var(--lado) 0; display: flex; align-items: center; justify-content: space-between; background: var(--fundo); transition: background 0.2s; }
+.topo.sobre { background: var(--tela); } .topo.sobre .redondo { background: var(--fundo); }
+.redondo { position: relative; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--claro); transition: background 0.2s; }
 .redondo .ic { width: 19px; height: 19px; }
 .redondo i { position: absolute; top: 9px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--rosa); box-shadow: 0 0 0 2.5px var(--claro); }
 .foto { padding: 4px 0; } .foto img { display: block; height: 32px; width: auto; }
@@ -37,6 +39,10 @@ svg { display: block; }
 .panel.active { display: block; }
 .panel.active > div { animation: entra 0.45s var(--mola); }
 @keyframes entra { from { opacity: 0; transform: translateY(10px); } }
+
+/* A capa: o que importa primeiro. O ::before cobre o vão quando a tela é puxada para baixo. */
+.capa { position: relative; padding-bottom: 26px; background: var(--fundo); border-radius: 0 0 28px 28px; }
+.capa::before { content: ''; position: absolute; inset: auto 0 100%; height: 100vh; background: var(--fundo); }
 
 /* Um número só manda na tela */
 .heroi { padding: 24px var(--lado) 0; }
@@ -73,11 +79,11 @@ button.heroi-l { display: inline-flex; align-items: center; gap: 6px; } .heroi-l
 .aviso em { font-style: normal; font-size: 14px; font-weight: 500; padding: 9px 15px; border-radius: 99px; background: var(--tinta); color: var(--fundo); flex: none; }
 .aviso.ruim { background: var(--alerta-f); color: var(--alerta-t); }
 
-/* Blocos e listas, sem cartão */
-.bloco, .corpo { padding: 0 var(--lado); }
-.bloco { margin-top: 44px; }
-.corpo .bloco { padding: 0; }
-.bloco.perto { margin-top: 26px; }
+/* Um cartão por assunto; o texto de dentro fica na mesma linha do número da capa */
+.cartao { margin: var(--borda) var(--borda) 0; padding: 8px var(--dentro); background: var(--fundo); border-radius: 24px; }
+.bloco.cartao { padding-top: 20px; } .cartao > .f-btn:last-child, .cartao > .botoes:last-child, .cartao > .nota:last-child, .cartao > .texto-c:last-child, .cartao > .f-msg:last-child { margin-bottom: 12px; }
+.bloco.livre { margin: 30px 0 32px; } .livre > .bloco-t { padding: 0 var(--lado); margin-bottom: 12px; } .livre .opcao { margin: 0 var(--borda); }
+.dentro, .corpo { padding: 0 var(--lado); } .fora { margin: 0 var(--borda); } .vazio.fora { margin: 20px var(--lado) 0; } .fora > .f-btn.sec-b { background: var(--fundo); margin-top: var(--borda); }
 .bloco-t { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; margin-bottom: 8px; }
 .bloco-t .ic { width: 15px; height: 15px; }
 .lado { font-size: 14px; font-weight: 400; letter-spacing: 0; color: var(--cinza); white-space: nowrap; }
@@ -99,9 +105,10 @@ button.linha:active, button.meta-l:active { opacity: 0.5; } .aviso:active, .f-bt
 .bola { position: relative; width: 40px; height: 40px; border-radius: 50%; background: var(--claro); display: grid; place-items: center; flex: none; }
 .bola .ic { width: 18px; height: 18px; }
 .bola .anel { position: absolute; inset: 0; width: 40px; height: 40px; transform: rotate(-90deg); fill: none; stroke: var(--tinta); stroke-width: 2.5; stroke-linecap: round; }
-.dia { font-size: 13px; color: var(--cinza); margin: 26px 0 2px; }
+.dia { font-size: 13px; font-weight: 500; color: var(--cinza); margin: 24px var(--lado) 8px; }
+.dia + .cartao { margin-top: 0; }
 .texto-c, .nota, .vazio { font-size: 13px; line-height: 1.5; color: var(--cinza); text-wrap: pretty; }
-.texto-c { margin-top: 20px; } .nota { margin-top: 14px; } .vazio { font-size: 15px; padding: 8px 0; }
+.texto-c { margin-top: 20px; } .capa ~ div > .texto-c, #parte > .texto-c { margin: 18px var(--lado) 0; } .nota { margin-top: 14px; } .vazio { font-size: 15px; padding: 8px 0; }
 .nota b { color: var(--tinta); }
 .loading { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-height: 56vh; color: var(--cinza); text-align: center; }
 .spinner { width: 26px; height: 26px; border-radius: 50%; border: 3px solid var(--trilha); border-top-color: var(--tinta); animation: gira 0.8s linear infinite; }
@@ -125,7 +132,7 @@ button.linha:active, button.meta-l:active { opacity: 0.5; } .aviso:active, .f-bt
 .rosca-p { position: absolute; left: 0; top: 0; font-size: 13px; color: var(--cinza); opacity: calc(1 - var(--k) * 5); pointer-events: none; transition: color 0.2s; } .rosca:not(.frente) .rosca-p { display: none; } .rosca-p.on { color: var(--tinta); font-weight: 500; }
 .rosca-mudou { position: absolute; left: 50%; top: -14px; transform: translateX(-50%); padding: 6px 12px; border-radius: 99px; background: var(--claro); font-size: 14px; font-weight: 500; color: var(--rosa); white-space: nowrap; animation: entra 0.4s var(--mola); }
 .partes { display: flex; gap: 3px; height: 40px; margin: 28px 0 12px; } .partes i { flex: 1 0 5px; border-radius: 8px; background: var(--trilha); } .partes i:first-child { background: var(--rosa); }
-.partes.fina { height: 12px; margin: 24px 0 12px; } .partes.fina i { flex-basis: 6px; border-radius: 6px; }
+.partes.fina { height: 12px; margin: 12px 0 10px; } .partes.fina i { flex-basis: 6px; border-radius: 6px; }
 .pago, .partes .pago { background: var(--rosa); } .guardado, .partes .guardado { background: var(--tinta); } .falta, .partes .falta { background: var(--trilha); }
 .cor { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 9px; }
 
@@ -149,10 +156,10 @@ button.linha:active, button.meta-l:active { opacity: 0.5; } .aviso:active, .f-bt
 .meta-l .cima { display: flex; justify-content: space-between; gap: 12px; font-weight: 500; margin-bottom: 9px; } .meta-l .cima span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .meta-l .cima b { white-space: nowrap; }
 
 /* Metas: a ilustração manda no cartão */
-.fila { display: flex; gap: 12px; margin: 32px 0 0; padding: 0 var(--lado); overflow: auto hidden; scroll-snap-type: x mandatory; scroll-padding: 0 var(--lado); scrollbar-width: none; }
-.corpo .fila, .bloco .fila { margin: 0 calc(-1 * var(--lado)); }
+.fila { display: flex; gap: var(--borda); margin: var(--borda) 0 0; padding: 0 var(--borda); overflow: auto hidden; scroll-snap-type: x mandatory; scroll-padding: 0 var(--borda); scrollbar-width: none; }
+.bloco .fila { margin: 0; }
 .fila > * { flex: 0 0 min(272px, 76%); scroll-snap-align: start; } .fila > :only-child { flex-basis: 100%; }
-.meta { position: relative; display: flex; flex-direction: column; border: 1px solid var(--fio); border-radius: 26px; padding: 20px; }
+.meta { position: relative; display: flex; flex-direction: column; background: var(--fundo); border-radius: 24px; padding: 20px; }
 .meta-n { display: block; font-size: 17px; font-weight: 600; letter-spacing: -0.014em; line-height: 1.3; } .meta-e { display: block; font-size: 14px; color: var(--cinza); }
 .ilustra { display: block; width: 172px; height: 172px; margin: 18px auto 20px; object-fit: contain; }
 img.ilustra { width: 100%; }
@@ -161,20 +168,20 @@ img.ilustra { width: 100%; }
 .anel-c { position: relative; } .anel-c b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 24px; letter-spacing: -0.026em; } .anel-c canvas { width: 100%; height: 100%; display: block; }
 
 /* Jeitos de ajustar e o que notei */
-.opcao, .dica { border: 1px solid var(--fio); border-radius: 22px; padding: 18px; } .dica { flex-basis: min(252px, 70%) !important; }
-.opcao + .opcao { margin-top: 12px; }
+.opcao, .dica { background: var(--fundo); border-radius: 24px; padding: 18px; } .dica { flex-basis: min(252px, 70%) !important; }
+.livre .opcao + .opcao { margin-top: var(--borda); }
 .opcao h3, .dica h3 { font-size: 16px; letter-spacing: -0.012em; line-height: 1.3; text-wrap: balance; }
 .opcao .cab { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; } .opcao .selo { margin: -3px -4px 0 0; }
 .opcao p, .dica p { color: var(--cinza); margin-top: 8px; text-wrap: pretty; } .dica p { font-size: 13px; line-height: 1.5; }
 .opcao ul { list-style: none; margin-top: 14px; display: grid; gap: 10px; } .opcao li { display: flex; justify-content: space-between; gap: 12px; color: var(--cinza); } .opcao li b { color: var(--tinta); white-space: nowrap; }
 
 .de-para { display: inline-flex; align-items: center; gap: 6px; } .de-para .ic { width: 12px; height: 12px; }
-.resposta { padding: 32px 0 12px; } .resposta h2 { font-size: 24px; letter-spacing: -0.024em; line-height: 1.2; text-wrap: balance; } .resposta p { color: var(--cinza); margin-top: 8px; }
+.resposta { padding: 14px 0 10px; } .resposta h2 { font-size: 24px; letter-spacing: -0.024em; line-height: 1.2; text-wrap: balance; } .resposta p { color: var(--cinza); margin-top: 8px; }
 .figura-g { margin: 28px 0 8px; } .figura-g .ilustra { width: 216px; height: 216px; margin: 0 auto; } .figura-g img.ilustra { width: 100%; } .figura-g .anel-c b { font-size: 32px; letter-spacing: -0.03em; }
 .linha.sem-fio { border: 0; margin: 0; padding: 9px 0; }
 
 /* Botões */
-.botoes { display: flex; gap: 8px; margin-top: 20px; } .corpo > .botoes, .botoes.dentro { padding: 0 var(--lado); } .corpo > .botoes { padding: 0; }
+.botoes { display: flex; gap: 8px; margin-top: 20px; } .botoes.dentro { padding: 0 var(--lado); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 .chip { height: 34px; padding: 0 14px; border-radius: 99px; background: var(--claro); font-size: 14px; font-weight: 500; white-space: nowrap; } .chip:active { opacity: 0.5; }
 .chip.on { background: var(--tinta); color: var(--fundo); }
@@ -209,14 +216,14 @@ img.ilustra { width: 100%; }
 .rem { width: 100%; font-weight: 500; color: var(--cinza); padding: 18px; text-align: center; }
 
 /* Navegação: vidro branco sobre o conteúdo, que some antes de chegar nela */
-.nav { position: absolute; inset: auto 0 0; z-index: 50; padding: 56px var(--lado) calc(var(--base) + 4px); display: flex; justify-content: center; gap: 10px; background: linear-gradient(to top, #fff 52%, rgba(255,255,255,0)); pointer-events: none; }
+.nav { position: absolute; inset: auto 0 0; z-index: 50; padding: 56px var(--lado) calc(var(--base) + 4px); display: flex; justify-content: center; gap: 10px; background: linear-gradient(to top, var(--tela) 52%, rgba(240,240,242,0)); pointer-events: none; }
 .abas { display: flex; padding: 5px; border-radius: 99px; background: rgba(252,252,252,0.86); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); box-shadow: 0 0 0 0.5px rgba(0,0,0,0.07), 0 8px 28px rgba(0,0,0,0.07); pointer-events: auto; }
 .tab { width: 60px; height: 46px; border-radius: 99px; display: grid; place-items: center; color: var(--quieto); transition: background 0.3s, color 0.3s; }
 .tab .cheio, .tab.on .vazado { display: none; } .tab.on .cheio { display: block; } .tab.on { background: #ececec; color: var(--tinta); }
 .lancar { width: 56px; height: 56px; border-radius: 50%; background: var(--tinta); color: var(--fundo); display: grid; place-items: center; pointer-events: auto; } .lancar:active { transform: scale(0.92); }
 
 /* Chat */
-#view-chat { padding-bottom: calc(var(--base) + 4px); } #view-chat.active > div { display: flex; flex-direction: column; height: 100%; }
+#view-chat { background: var(--fundo); padding-bottom: calc(var(--base) + 4px); } #view-chat.active > div { display: flex; flex-direction: column; height: 100%; }
 .app[data-tela="chat"] .nav { display: none; }
 .welcome { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 24px; }
 .welcome-title { font-size: 26px; font-weight: 600; letter-spacing: -0.024em; line-height: 1.2; text-wrap: balance; }
