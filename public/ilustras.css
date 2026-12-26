@@ -6,6 +6,8 @@
 .il-casa { --k: 1.29; --x: 50; --y: 53.9; }
 .il-carro { --k: 1.72; --x: 50; --y: 50.4; }
 .il-invest { --k: 1.2; --x: 46.6; --y: 51.1; }
+.il-decorar { --k: 1.29; --x: 50; --y: 54.9; }
+.il-impostos { --k: 1.36; --x: 50.1; --y: 54.8; }
 
 /* Reserva: travesseiro flutuando, respirando */
 @keyframes il-flutua{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-2.6%) rotate(-1.2deg)}}
@@ -39,5 +41,24 @@
 .il-invest .corpo{z-index:1}
 .il-invest .rabiola{z-index:0;transform-origin:37.4% 53.3%;animation:il-rabiola 4s ease-in-out infinite -.9s}
 .il-invest .sombra{transform-origin:50% 91%;animation:il-sombra-pipa 4s ease-in-out infinite}
+
+/* Decorar a casa: a poltrona flutua e afunda como se alguém sentasse */
+@keyframes il-senta{0%,52%,100%{transform:scale(1,1)}60%{transform:scale(1.035,.95)}68%{transform:scale(.985,1.022)}76%{transform:scale(1.01,.99)}84%{transform:scale(1,1)}}
+@keyframes il-sombra-senta{0%,52%,84%,100%{transform:scale(1)}60%{transform:scale(1.08)}68%{transform:scale(.97)}}
+.il-decorar .grupo{animation:il-flutua-leve 4s ease-in-out infinite}
+.il-decorar .corpo{transform-origin:50% 80%;animation:il-senta 4s ease-in-out infinite}
+.il-decorar .sombra{transform-origin:50% 90.5%;animation:il-sombra-senta 4s ease-in-out infinite}
+
+/* Impostos da casa: a nota leva a mordida e as migalhas caem */
+@keyframes il-nota{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-2.2%) rotate(-1.4deg)}}
+@keyframes il-mordida{0%,14%,100%{transform:translate(0,0) rotate(0)}4%{transform:translate(-1.2%,.8%) rotate(-2deg)}9%{transform:translate(.4%,-.3%) rotate(.7deg)}}
+@keyframes il-migalha{0%{opacity:0;transform:translate(-4%,-3%) scale(.2)}7%{opacity:1;transform:translate(0,0) scale(1)}48%{opacity:1;transform:translate(1.5%,10%) rotate(50deg) scale(1)}64%,100%{opacity:0;transform:translate(2.2%,15%) rotate(80deg) scale(.6)}}
+.il-impostos .grupo{animation:il-nota 4s ease-in-out infinite}
+.il-impostos .corpo{transform-origin:78% 40%;animation:il-mordida 4s ease-out infinite}
+.il-impostos .migalha{opacity:0;animation:il-migalha 4s ease-in infinite}
+.il-impostos .m1{transform-origin:79.7% 43.5%;animation-delay:.1s}
+.il-impostos .m2{transform-origin:79.9% 55.1%;animation-delay:.3s}
+.il-impostos .m3{transform-origin:82.3% 60.4%;animation-delay:.5s}
+.il-impostos .sombra{transform-origin:48% 79%;animation:il-sombra 4s ease-in-out infinite}
 
 @media (prefers-reduced-motion:reduce){.il *{animation:none!important}}

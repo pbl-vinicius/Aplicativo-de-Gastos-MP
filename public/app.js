@@ -640,6 +640,8 @@ const camada = (arquivo, classe = '') => `<img class="${classe}" src="/ilustras/
 const ILUSTRAS = [
   [/reserva/i, 'reserva', () => `${camada('reserva-sombra', 'sombra')}<span class="grupo">${camada('reserva-corpo', 'corpo')}${camada('reserva-brilho', 'brilho')}</span>`],
   [/^(casa|apart)/i, 'casa', () => `${camada('casa-sombra', 'sombra')}<span class="grupo">${camada('casa-vaso', 'vaso')}<span class="camada predio">${camada('casa-predio')}${camada('casa-janela', 'janela')}</span>${camada('casa-terra', 'terra')}</span>`],
+  [/decora/i, 'decorar', () => `${camada('decorar-sombra', 'sombra')}<span class="grupo">${camada('decorar-corpo', 'corpo')}</span>`],
+  [/impost|itbi/i, 'impostos', () => `${camada('impostos-sombra', 'sombra')}<span class="grupo">${camada('impostos-corpo', 'corpo')}${[1, 2, 3].map(n => camada('impostos-migalha' + n, 'migalha m' + n)).join('')}</span>`],
   [/^carro/i, 'carro', () => camada('carro-corpo', 'corpo')],
   [/investimentos/i, 'invest', () => `${camada('invest-sombra', 'sombra')}<span class="grupo">${camada('invest-corpo', 'corpo')}${camada('invest-rabiola', 'rabiola')}</span>`],
 ];
