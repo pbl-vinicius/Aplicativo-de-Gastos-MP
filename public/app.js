@@ -490,16 +490,20 @@ function listarGastos() {
   $('lista-gastos').innerHTML = (mostrados.length ? porDia(mostrados) : `<p class="vazio fora">${termo ? 'Nada encontrado.' : 'Nenhum gasto neste mês.'}</p>`)
     + (todos.length > mostrados.length ? `<div class="fora"><button class="f-btn sec-b" onclick="verTodos=true;listarGastos()">Ver todos os ${todos.length}</button></div>` : '');
 }
+// A rosca tem um limite de fatias: as menores se juntam na última.
+function emFatias(itens, nome) {
+  if (itens.length <= MAX_FATIAS) return itens;
+  return [...itens.slice(0, MAX_FATIAS - 1), { nome, valor: itens.slice(MAX_FATIAS - 1).reduce((s, x) => s + x.valor, 0) }];
+}
 function renderCategorias() {
   const v = vista, semanas = v.atual ? dados.semana.semanas.map(s => ({ rotulo: dm(s.de), nome: `${dm(s.de)} a ${dm(s.ate)}`, valor: s.gasto, atual: s.atual })) : [];
   $('parte-topo').innerHTML = v.cats.length ? '<div id="rosca-cat"></div>' : '';
   if (!v.cats.length) { $('parte').innerHTML = '<p class="vazio fora">Nenhum gasto neste mês.</p>'; return; }
-  const quantas = v.cats.length > MAX_FATIAS ? MAX_FATIAS - 1 : v.cats.length, resto = v.cats.slice(quantas).reduce((s, c) => s + c.valor, 0);
   $('parte').innerHTML = `
     ${cartao(v.cats.map((k, i) => linha({ cara: aparencia(k.nome), nome: esc(curta(k.nome)), sub: Math.max(1, Math.round(k.valor / v.positivos * 100)) + '% do mês', valor: brl0(k.valor), acao: `abrirCategoria(${i})` })).join(''))}
     ${v.eventos.length ? bloco('Viagens e festas', v.eventos.map((e, i) => linha({ cara: 'confetti', nome: esc(e.nome), sub: 'já está no total', valor: brl0(e.valor), acao: `abrirEvento(${i})` })).join('')) : ''}
     ${semanas.length ? bloco('Semana a semana', colunas(semanas, 'sem', 'de')) : ''}`;
-  porRosca('rosca-cat', [...v.cats.slice(0, quantas).map((k, i) => ({ nome: curta(k.nome), valor: k.valor, acao: () => abrirCategoria(i) })), ...(resto > 0 ? [{ nome: 'Outras', valor: resto }] : [])], 'Gastos do mês por categoria');
+  porRosca('rosca-cat', emFatias(v.cats.map((k, i) => ({ nome: curta(k.nome), valor: k.valor, acao: () => abrirCategoria(i) })), 'Outras'), 'Gastos do mês por categoria');
   if (semanas.length) lerColuna('sem', Math.max(0, semanas.findIndex(s => s.atual)));
 }
 
@@ -763,7 +767,7 @@ function renderInvestir() {
       ${grandes.length ? bloco('Reserva e bens', grandes.map(b => linha({ cara: aparenciaDoBem(b), extra: b.pct === null ? '' : anel(b.pct), nome: esc(b.nome), sub: b.pct === null ? '' : b.tipo === 'reserva' ? (b.pct >= 100 ? 'Completa' : b.pct + '% do alvo') : b.pct + '% pago', valor: brl0(b.valor || 0), acao: `abrirMetaDe(${b.id})` })).join('')
         + `<p class="texto-c">Com os investimentos, vocês têm ${brl0(total + grandes.reduce((s, b) => s + (b.valor || 0) + foraDaqui(b), 0))} de patrimônio.</p>`) : ''}
     </div>`;
-  if (com.length > 1) porRosca('rosca-inv', com.slice(0, MAX_FATIAS).map(b => ({ chave: b.id, nome: b.nome, valor: b.valor, acao: () => abrirBem(b.id) })), 'Investimentos por tipo');
+  if (com.length > 1) porRosca('rosca-inv', emFatias(com.map(b => ({ chave: b.id, nome: b.nome, valor: b.valor, acao: () => abrirBem(b.id) })), 'Outros'), 'Investimentos por tipo');
 }
 
 
