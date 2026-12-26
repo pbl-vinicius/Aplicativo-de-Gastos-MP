@@ -169,7 +169,7 @@ function contextoDoBanco(ctx) {
   if (plano) linhas.push(`PLANO EM CURSO: ${plano.titulo}, desde ${plano.desde}. ${(plano.cortes || []).map(c => `${c.categoria}: gastou R$ ${fmt(c.gasto)} de R$ ${fmt(c.teto)}`).join('; ')}`);
   else if (saidas.opcoes.length) linhas.push(`FALTA PARA A META: R$ ${fmt(saidas.falta)}. Saídas possíveis: ${saidas.opcoes.map(o => o.titulo).join('; ')}.`);
   if (ctx.planejadas.length) linhas.push(`COMPRAS PLANEJADAS: ${ctx.planejadas.map(c => `${c.descricao} R$ ${fmt(c.valor)} (${c.mes})`).join('; ')}`);
-  linhas.push(`PATRIMÔNIO: ${ctx.bens.map(b => `${b.nome}: ${b.valor === null ? 'sem valor informado' : 'R$ ' + fmt(b.valor)}${b.alvo ? ` de R$ ${fmt(b.alvo)}` : ''}${b.atualizadoEm ? ` (em ${b.atualizadoEm})` : ''}${guardadoDe(b)}`).join('; ')}`);
+  linhas.push(`PATRIMÔNIO: ${ctx.bens.map(b => `${b.nome}${b.naReserva ? ' (já somado na reserva)' : ''}${b.rende ? `, rende ${b.rende}` : ''}: ${b.valor === null ? 'sem valor informado' : 'R$ ' + fmt(b.valor)}${b.alvo ? ` de R$ ${fmt(b.alvo)}` : ''}${b.atualizadoEm ? ` (em ${b.atualizadoEm})` : ''}${guardadoDe(b)}`).join('; ')}`);
   return linhas.join('\n') + '\n\n';
 }
 

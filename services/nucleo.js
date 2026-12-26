@@ -98,11 +98,19 @@ async function patrimonio(mes = mesAtual()) {
     q('SELECT * FROM bens_historico ORDER BY data'),
   ]);
   const nomes = new Map(bens.filter(b => b.tipo === 'investimento').map(b => [b.id, b.nome]));
+  // A reserva pode estar dividida em vários lugares: aí o valor dela é a soma deles.
+  const naReserva = bens.filter(b => b.tipo === 'investimento' && b.na_reserva), reserva = bens.find(b => b.tipo === 'reserva');
+  if (reserva && naReserva.length) {
+    reserva.valor_c = P.soma(naReserva, b => Number(b.valor_c || 0));
+    reserva.atualizado_em = naReserva.map(b => b.atualizado_em || '').sort().at(-1) || null;
+  }
   const itens = bens.map(b => {
     const item = {
       id: b.id, tipo: b.tipo, nome: b.nome, valor: real(b.valor_c), alvo: real(b.alvo_c), atualizadoEm: b.atualizado_em,
       historico: historico.filter(h => h.bem_id === b.id).map(h => ({ data: h.data, valor: real(h.valor_c) })),
     };
+    if (b.tipo === 'investimento') { item.rende = b.rende; item.naReserva = Boolean(reserva && b.na_reserva); }
+    if (b === reserva && naReserva.length) item.dividida = true;
     // Compra parcelada: a entrada está em "valor" e as parcelas pagas vêm dos fixos.
     const partes = b.parcela_de ? recorrentes.filter(r => r.descricao === b.parcela_de && r.parcelas).sort((x, y) => x.inicio.localeCompare(y.inicio)) : [];
     if (partes.length) {
@@ -175,7 +183,8 @@ async function guardarPara({ id, para, valor, onde }) {
   return { ok: true };
 }
 
-async function salvarBem({ id, tipo, nome, valor, alvo }) {
+/** "rende" e "naReserva" valem só para investimento; o que não vier no pedido fica como está. */
+async function salvarBem({ id, tipo, nome, valor, alvo, rende, naReserva }) {
   const v = valor === '' || valor == null ? null : Number(valor);
   const a = alvo === '' || alvo == null ? null : Number(alvo);
   if ((v !== null && !(v >= 0)) || (a !== null && !(a >= 0))) return { ok: false, erro: 'Valor inválido.' };
@@ -191,6 +200,10 @@ async function salvarBem({ id, tipo, nome, valor, alvo }) {
     [bem] = await q('INSERT INTO bens (tipo, nome, valor_c, alvo_c, atualizado_em) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (nome) DO NOTHING RETURNING *',
       [tipo, limpo, v === null ? null : cent(v), a === null ? null : cent(a), hoje]);
     if (!bem) return { ok: false, erro: 'Já existe um item com esse nome.' };
+  }
+  if (bem.tipo === 'investimento') {
+    await q('UPDATE bens SET rende = COALESCE($2, rende), na_reserva = COALESCE($3, na_reserva) WHERE id = $1',
+      [bem.id, rende === undefined ? null : String(rende || '').replace(/\s+/g, ' ').trim().slice(0, 40), typeof naReserva === 'boolean' ? naReserva : null]);
   }
   if (v !== null) await q('INSERT INTO bens_historico (bem_id, data, valor_c) VALUES ($1, $2, $3) ON CONFLICT (bem_id, data) DO UPDATE SET valor_c = $3', [bem.id, hoje, cent(v)]);
   return { ok: true };

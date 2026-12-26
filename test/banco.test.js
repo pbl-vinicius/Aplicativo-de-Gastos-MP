@@ -349,6 +349,20 @@ test('renomear o parcelado mantém o carro ligado às parcelas', async () => {
   perto(carro.alvo, 19000 + 9 * 1100);
 });
 
+test('a reserva dividida é a soma dos lugares onde ela está e não conta duas vezes', async () => {
+  const de = async nome => (await painel()).bens.find(b => b.nome === nome), antes = await de('Reserva');
+  await pedir('POST', '/bens', { tipo: 'investimento', nome: 'Cofrinho A', valor: 1000, rende: '130% do CDI', naReserva: true });
+  await pedir('POST', '/bens', { tipo: 'investimento', nome: 'Cofrinho B', valor: 500, naReserva: true });
+  const r = await de('Reserva'), a = await de('Cofrinho A');
+  assert.deepStrictEqual([r.valor, r.dividida, r.alvo, a.rende, a.naReserva], [1500, true, antes.alvo, '130% do CDI', true]);
+  await pedir('PATCH', '/bens/' + a.id, { nome: 'Cofrinho A', valor: 1200 });
+  assert.deepStrictEqual([(await de('Reserva')).valor, (await de('Cofrinho A')).rende], [1700, '130% do CDI'], 'atualizar o valor mantém o resto');
+  await pedir('PATCH', '/bens/' + a.id, { nome: 'Cofrinho A', valor: 1200, naReserva: false });
+  assert.strictEqual((await de('Reserva')).valor, 500);
+  for (const nome of ['Cofrinho A', 'Cofrinho B']) await pedir('DELETE', '/bens/' + (await de(nome)).id);
+  assert.deepStrictEqual([(await de('Reserva')).valor, (await de('Reserva')).dividida], [antes.valor, undefined], 'sem lugares, vale o valor dela');
+});
+
 test('atualizar um investimento guarda o histórico', async () => {
   const f = (await painel()).bens.find(b => b.nome === 'Fundo');
   await pedir('PATCH', `/bens/${f.id}`, { nome: 'Fundo', valor: 5400 });

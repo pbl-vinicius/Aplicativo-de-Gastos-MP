@@ -44,7 +44,7 @@ function montarAbas(ctx, meses) {
     [],
     ['Patrimônio', 'Valor', 'Total ou alvo'],
     ...ctx.bens.flatMap(b => [
-      [texto(b.nome), b.valor === null ? 'a preencher' : b.valor, b.alvo === null ? '' : b.alvo],
+      [texto(b.naReserva ? `${b.nome} (parte da reserva)` : b.nome), b.valor === null ? 'a preencher' : b.valor, b.alvo === null ? '' : b.alvo],
       ...(b.guardado && b.guardado.parcelas ? [[texto(`${b.nome}: guardado para as parcelas`), b.guardado.parcelas.valor]] : []),
       ...(b.guardado && b.guardado.chaves ? [[texto(`${b.nome}: guardado para as chaves`), b.guardado.chaves.valor]] : []),
     ]),
