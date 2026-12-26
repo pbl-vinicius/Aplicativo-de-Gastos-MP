@@ -117,3 +117,29 @@ test('aprende que a comida sobe depois do dia 15', () => {
   assert.ok(P.aprender(meses).some(a => a.id === 'comida-depois-do-15'));
   assert.deepStrictEqual(P.aprender([]), []);
 });
+
+test('compara as compras do mês com o mesmo ponto do mês passado', () => {
+  let id = 0;
+  const compra = (data, valor, categoria, extra = {}) => ({ id: ++id, data, valor, categoria, descricao: 'x', secao: 'lancado', ...extra });
+  // Dezembro começa em 24/11: 20 por dia em mercado. Janeiro começa em 25/12.
+  const dezembro = Array.from({ length: 31 }, (_, i) => compra(somarDias('2026-11-24', i), 20, 'Mercado'));
+  dezembro.push(compra('2026-11-25', 900, 'Viagens', { evento: 'Viagem' }));
+  const janeiro = [
+    compra('2026-12-26', 300, 'Mercado'), compra('2026-12-27', 50, 'Casa'), compra('2026-12-28', 400, 'Lazer', { evento: 'Réveillon' }),
+    compra('2027-01-20', 80, 'Mercado'), // ainda não aconteceu
+    { ...compra('2026-12-26', 60, 'Casa'), descricao: 'panelas 7/9' }, { valor: 4000, categoria: 'Moradia', secao: 'fixos', descricao: 'Aluguel' },
+  ];
+  const a = P.ateAqui({ mes: '2027-01', hoje: '2027-01-03', transacoes: janeiro, anterior: { mes: '2026-12', transacoes: dezembro } });
+  assert.deepStrictEqual([a.dia, a.total, a.gasto, a.antes], [10, 750, 350, 200]);
+  assert.deepStrictEqual(a.grupos.map(g => [g.nome, g.evento, g.gasto, g.antes]), [['Réveillon', true, 400, null], ['Mercado', false, 300, 200], ['Casa', false, 50, 0]]);
+  assert.deepStrictEqual(P.notarMes(a).map(x => x.id), ['ritmo-do-mes', 'categoria-do-mes', 'maior-compra']);
+  assert.match(P.notarMes(a)[0].titulo, /mais que em dezembro/);
+
+  const semNome = dezembro.map(t => ({ ...t, categoria: '' }));
+  const c = P.ateAqui({ mes: '2027-01', hoje: '2027-01-03', transacoes: janeiro, anterior: { mes: '2026-12', transacoes: semNome } });
+  assert.deepStrictEqual([c.antes, c.grupos[1].antes], [200, null], 'mês passado sem categorias só compara o total');
+
+  const cedo = P.ateAqui({ mes: '2027-01', hoje: '2026-12-26', transacoes: janeiro, anterior: { mes: '2026-12', transacoes: dezembro } });
+  assert.strictEqual(cedo.antes, null, 'nos primeiros dias não compara');
+  assert.deepStrictEqual(P.notarMes(P.ateAqui({ mes: '2027-01', hoje: '2026-12-25', transacoes: [] })), []);
+});

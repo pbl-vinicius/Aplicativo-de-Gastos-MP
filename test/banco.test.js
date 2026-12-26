@@ -118,6 +118,33 @@ test('reserva, carro e casa mostram quanto já foi pago', async () => {
   assert.strictEqual(de('Casa').proximos[0].data, '2027-02-25');
 });
 
+test('casa separa o que foi pago do que está guardado, sem contar duas vezes', async () => {
+  const casa = async () => (await painel()).bens.find(b => b.nome === 'Casa');
+  const { id, chaves, proximos, valor } = await casa(), grande = proximos.find(p => !p.mensal);
+  assert.ok(chaves.correcao > 0 && chaves.aFinanciar > chaves.valor, 'sem nada guardado, financia o saldo corrigido');
+  await pedir('POST', '/bens', { tipo: 'investimento', nome: 'Caixinha', valor: 10000 });
+  const caixinha = async () => (await painel()).bens.find(b => b.nome === 'Caixinha'), onde = (await caixinha()).id;
+
+  assert.strictEqual((await pedir('POST', `/bens/${id}/guardado`, { para: 'parcelas', valor: 10001, onde })).status, 400, 'mais do que há na caixinha');
+  assert.strictEqual((await pedir('POST', `/bens/${id}/guardado`, { para: 'outra', valor: 1 })).status, 400);
+  await pedir('POST', `/bens/${id}/guardado`, { para: 'parcelas', valor: 4000, onde });
+  assert.strictEqual((await pedir('POST', `/bens/${id}/guardado`, { para: 'chaves', valor: 7000, onde })).status, 400, 'só restam 6000');
+  await pedir('POST', `/bens/${id}/guardado`, { para: 'chaves', valor: 6000, onde });
+  await pedir('POST', `/bens/${id}/guardado`, { para: 'fgts', valor: 20000 });
+
+  const c = await casa();
+  perto(c.valor, valor); // guardar não é pagar
+  assert.deepStrictEqual([c.guardado.parcelas.valor, c.guardado.parcelas.lugar, c.guardado.fgts], [4000, 'Caixinha', 20000]);
+  perto(c.proximos.find(p => !p.mensal).coberto, Math.min(4000, grande.valor));
+  perto(c.chaves.aFinanciar, chaves.aFinanciar - 26000);
+  assert.deepStrictEqual([(await caixinha()).valor, (await caixinha()).separado], [10000, 10000]);
+
+  await pedir('DELETE', `/bens/${onde}`);
+  assert.strictEqual((await casa()).guardado.parcelas.onde, null, 'sem a caixinha, o guardado continua');
+  for (const para of ['parcelas', 'chaves', 'fgts']) await pedir('POST', `/bens/${id}/guardado`, { para, valor: null });
+  assert.deepStrictEqual((await casa()).guardado, { parcelas: null, chaves: null, fgts: null });
+});
+
 // ─── Gastos ───────────────────────────────────────────────
 
 test('lançar, editar, apagar e desfazer pelo app', async () => {

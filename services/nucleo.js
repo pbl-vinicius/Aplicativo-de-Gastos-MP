@@ -74,13 +74,29 @@ function abrirCronograma(cronograma = []) {
   }))).sort((a, b) => a.data.localeCompare(b.data));
 }
 
+// A construtora corrige o saldo pelo INCC até as chaves. Taxa dos 12 meses até setembro de 2026.
+const INCC_ANUAL = 0.066;
+
+/**
+ * O dinheiro já separado para uma compra com cronograma, em dois bolsos: as próximas parcelas e
+ * o que vai abater o saldo nas chaves. Um bolso pode ser parte de um investimento já cadastrado
+ * ("onde"), e aí não soma de novo no patrimônio. O FGTS fica à parte, porque está preso até lá.
+ */
+function lerGuardado(guardado = {}, datas, nomes, hoje) {
+  const bolso = (b, usado = 0) => b && { valor: P.arred(Math.max(0, b.valor - usado)), onde: nomes.has(b.onde) ? b.onde : null, lugar: nomes.get(b.onde) || '', em: b.em };
+  // Parcela grande que venceu depois da anotação já saiu desse dinheiro.
+  const usado = guardado.parcelas ? P.soma(datas.filter(c => !c.mensal && c.data > guardado.parcelas.em && c.data < hoje), c => c.valor) : 0;
+  return { parcelas: bolso(guardado.parcelas, usado) || null, chaves: bolso(guardado.chaves) || null, fgts: guardado.fgts ? guardado.fgts.valor : null };
+}
+
 async function patrimonio(mes = mesAtual()) {
   const hoje = hojeISO();
   const [bens, recorrentes, historico] = await Promise.all([
     q('SELECT * FROM bens ORDER BY id'), q("SELECT * FROM recorrentes WHERE tipo <> 'renda'"),
     q('SELECT * FROM bens_historico ORDER BY data'),
   ]);
-  return bens.map(b => {
+  const nomes = new Map(bens.filter(b => b.tipo === 'investimento').map(b => [b.id, b.nome]));
+  const itens = bens.map(b => {
     const item = {
       id: b.id, tipo: b.tipo, nome: b.nome, valor: real(b.valor_c), alvo: real(b.alvo_c), atualizadoEm: b.atualizado_em,
       historico: historico.filter(h => h.bem_id === b.id).map(h => ({ data: h.data, valor: real(h.valor_c) })),
@@ -111,13 +127,50 @@ async function patrimonio(mes = mesAtual()) {
       item.valor = P.arred((item.valor || 0) + P.soma(vencidas, c => c.valor));
       item.contadas = vencidas.length;
       item.total = extra.total || null;
-      item.chaves = extra.chaves || null;
-      item.proximos = datas.filter(c => c.data >= hoje);
+      item.guardado = lerGuardado(extra.guardado, datas, nomes, hoje);
+      const { parcelas, chaves, fgts } = item.guardado;
+      // O que está guardado cobre as parcelas grandes na ordem em que vencem.
+      let resta = parcelas ? parcelas.valor : 0;
+      item.proximos = datas.filter(c => c.data >= hoje).map(c => {
+        const coberto = c.mensal ? 0 : Math.min(resta, c.valor);
+        resta = P.arred(resta - coberto);
+        return { ...c, coberto };
+      });
+      item.chaves = null;
+      if (extra.chaves) {
+        const correcao = P.arred(extra.chaves.valor * (Math.pow(1 + INCC_ANUAL, Math.max(0, diasEntre(hoje, extra.chaves.em)) / 365) - 1));
+        const abate = (chaves ? chaves.valor : 0) + (fgts || 0);
+        item.chaves = { ...extra.chaves, correcao, aFinanciar: P.arred(Math.max(0, extra.chaves.valor + correcao - abate)) };
+      }
     }
     item.pct = item.alvo > 0 && item.valor != null ? Math.min(100, Math.round(item.valor / item.alvo * 100)) : null;
     item.dias = item.atualizadoEm ? diasEntre(item.atualizadoEm, hoje) : null;
     return item;
   });
+  const bolsos = itens.flatMap(b => (b.guardado ? [b.guardado.parcelas, b.guardado.chaves] : [])).filter(Boolean);
+  itens.filter(b => b.tipo === 'investimento').forEach(b => { b.separado = P.arred(P.soma(bolsos.filter(x => x.onde === b.id), x => x.valor)); });
+  return itens;
+}
+
+/** Anota quanto já está separado para uma compra: para = 'parcelas', 'chaves' ou 'fgts'. */
+async function guardarPara({ id, para, valor, onde }) {
+  const v = valor === '' || valor == null ? null : Number(valor);
+  if (!['parcelas', 'chaves', 'fgts'].includes(para) || (v !== null && !(v >= 0))) return { ok: false, erro: 'Valor inválido.' };
+  const itens = await patrimonio(), bem = itens.find(b => b.id === Number(id));
+  if (!bem || !bem.guardado) return { ok: false, erro: 'Item não encontrado.' };
+  let lugar = null;
+  if (onde && para !== 'fgts') {
+    lugar = itens.find(b => b.id === Number(onde) && b.tipo === 'investimento');
+    if (!lugar) return { ok: false, erro: 'Investimento não encontrado.' };
+    const deAntes = bem.guardado[para], outros = lugar.separado - (deAntes && deAntes.onde === lugar.id ? deAntes.valor : 0);
+    const livre = P.arred((lugar.valor || 0) - outros);
+    if (v > livre) return { ok: false, erro: `${lugar.nome} tem só ${P.fmt0(Math.max(0, livre))} livres.` };
+  }
+  const [linha] = await q('SELECT extra FROM bens WHERE id = $1', [bem.id]);
+  const extra = JSON.parse(linha.extra || '{}');
+  extra.guardado = { ...extra.guardado, [para]: v === null ? undefined : { valor: v, onde: lugar ? lugar.id : null, em: hojeISO() } };
+  await q('UPDATE bens SET extra = $2 WHERE id = $1', [bem.id, JSON.stringify(extra)]);
+  return { ok: true };
 }
 
 async function salvarBem({ id, tipo, nome, valor, alvo }) {
@@ -174,6 +227,8 @@ async function getContextoCompleto() {
   const semana = P.limiteDaSemana({ mes, hoje, transacoes: brutas, receita, meta: metaEconomia, planejado });
   const saidas = P.acharSaidas({ previsao, meta: metaEconomia, planejadas: compras.filter(p => p.mes === mes), metaPara: ajustes.metaPara });
 
+  const ateAqui = P.ateAqui({ mes, hoje, transacoes: brutas, anterior: fechados[fechados.length - 1] });
+
   const historico = {}, categoriasHistorico = {};
   dados.meses.forEach(m => {
     const l = P.aplicarProvisoes(dados.transacoes(m)).linhas;
@@ -197,7 +252,7 @@ async function getContextoCompleto() {
     previsao, semana, vr, saidas,
     saldos: P.saldoPorDia({ mes, hoje, transacoes: brutas, receita, meta: metaEconomia, planejado }),
     plano: acompanharPlano(plano, brutas, hoje, fim, previsao), planejadas: compras,
-    aprendizados: P.aprender(fechados.slice(-5)), bens,
+    ateAqui, aprendizados: [...P.notarMes(ateAqui), ...P.aprender(fechados.slice(-5))].slice(0, 5), bens,
     comprasVR: dados.vr.filter(c => c.mes === mes),
   };
 }
@@ -420,7 +475,7 @@ async function estadoCarteira() {
 }
 
 module.exports = {
-  getContextoCompleto, transacoesDoMes, mesDoBanco, patrimonio, salvarBem, apagarBem,
+  getContextoCompleto, transacoesDoMes, mesDoBanco, patrimonio, salvarBem, guardarPara, apagarBem,
   aplicarPlano, desfazerPlano, criarPlanejada, mudarPlanejada, informarSaldoVR, mudarVR,
   listarRecorrentes, salvarRecorrente, encerrarRecorrente, getMetas, setMeta, deleteMeta, anotarCarteira, estadoCarteira,
 };

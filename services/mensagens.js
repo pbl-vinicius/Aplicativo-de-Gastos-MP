@@ -56,7 +56,7 @@ function avisosDoDia(ctx, enviados, hoje) {
   // Parcela grande da casa chegando: um lembrete um mês antes e outro na semana.
   ctx.bens.flatMap(b => (b.proximos || []).map(p => ({ ...p, bem: b.nome }))).filter(p => !p.mensal).forEach(p => {
     const dias = diasEntre(hoje, p.data);
-    if (dias <= 30) avisar(`parcela:${p.data}`, dias <= 7 ? 'semana' : 'mes', 60, `🏠 <b>${esc(p.nome)} de ${real(p.valor)} em ${dm(p.data)}</b>\n${esc(p.bem)}${p.pagaCom ? `, no plano de pagar com: ${esc(p.pagaCom)}` : ''}.`);
+    if (dias <= 30) avisar(`parcela:${p.data}`, dias <= 7 ? 'semana' : 'mes', 60, `🏠 <b>${esc(p.nome)} de ${real(p.valor)} em ${dm(p.data)}</b>\n${esc(p.bem)}${p.pagaCom ? `, no plano de pagar com: ${esc(p.pagaCom)}` : ''}.${p.coberto > 0 ? ` Já tem ${real(p.coberto)} guardados para ela.` : ''}`);
   });
   return { mensagens, registro: { ...Object.fromEntries(Object.entries(enviados).filter(([, v]) => diasEntre(v.em, hoje) < 60)), ...registro } };
 }

@@ -296,6 +296,7 @@ const fmt0 = n => 'R$ ' + Math.round(n).toLocaleString('pt-BR');
 const NOMES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const nomeDoMes = chave => NOMES[Number(chave.slice(5)) - 1];
 const pct = v => Math.round(v * 100) + '%';
+const semParenteses = nome => nome.replace(/ \(.*\)$/, '');
 
 // anteriores: [{ mes, transacoes }] do mais antigo ao mais novo, só meses fechados.
 function aprender(anteriores) {
@@ -342,7 +343,7 @@ function aprender(anteriores) {
     .map(([c, v]) => ({ c, v, media: soma(passados, p => p[c] || 0) / passados.length }))
     .filter(x => x.media >= 100 && x.v > x.media * 1.3 && x.v - x.media > 150)
     .sort((x, y) => (y.v - y.media) - (x.v - x.media));
-  if (altas.length) achados.push({ id: 'categoria-subiu', titulo: `${altas[0].c} subiu`, detalhe: `Foram ${fmt0(altas[0].v)} em ${nomeDoMes(ultimo.mes)}, contra uma média de ${fmt0(altas[0].media)} nos meses anteriores.` });
+  if (altas.length) achados.push({ id: 'categoria-subiu', titulo: `${semParenteses(altas[0].c)} subiu`, detalhe: `Foram ${fmt0(altas[0].v)} em ${nomeDoMes(ultimo.mes)}, contra uma média de ${fmt0(altas[0].media)} nos meses anteriores.` });
 
   // Compras pequenas do último mês.
   const pequenas = ultimo.compras.filter(t => t.valor <= 50);
@@ -350,7 +351,66 @@ function aprender(anteriores) {
   return achados;
 }
 
+// ─── O mês até aqui ───────────────────────────────────────
+
+const DIAS_PARA_COMPARAR = 5; // antes disso, uma compra só já muda a comparação
+
+/**
+ * As compras do dia a dia até hoje, por categoria, ao lado do mesmo ponto do mês passado.
+ * Viagem e festa ganham linha própria e ficam fora da comparação, porque não se repetem.
+ *   anterior: { mes, transacoes } do último mês fechado
+ */
+function ateAqui({ mes, hoje, transacoes, anterior }) {
+  const dia = diasEntre(limitesDoMes(mes).inicio, hoje) + 1;
+  const compras = transacoes.filter(t => doDiaADia(t) && t.data <= hoje);
+  let antes = null;
+  if (anterior && dia >= DIAS_PARA_COMPARAR) {
+    const todas = anterior.transacoes.filter(doDiaADia), ate = somarDias(limitesDoMes(anterior.mes).inicio, dia - 1);
+    if (todas.length >= MINIMO_DE_COMPRAS) antes = todas.filter(t => !t.evento && t.data <= ate);
+  }
+  // Com muita compra sem categoria no mês passado, comparar uma por uma daria diferença falsa.
+  const semNome = antes ? soma(antes.filter(t => categoriaDe(t) === 'Sem categoria'), t => Math.abs(t.valor)) : 0;
+  const porNome = antes && semNome <= 0.2 * soma(antes, t => Math.abs(t.valor));
+  const grupos = new Map();
+  compras.forEach(t => {
+    const nome = t.evento || categoriaDe(t), chave = (t.evento ? 'e:' : 'c:') + nome;
+    if (!grupos.has(chave)) grupos.set(chave, { nome, evento: Boolean(t.evento), gasto: 0, antes: null, ids: [] });
+    const g = grupos.get(chave);
+    g.gasto += t.valor; g.ids.push(t.id);
+  });
+  grupos.forEach(g => {
+    g.gasto = arred(g.gasto);
+    if (porNome && !g.evento && g.nome !== 'Sem categoria') g.antes = arred(soma(antes.filter(t => categoriaDe(t) === g.nome), t => t.valor));
+  });
+  const maior = compras.reduce((m, t) => (!m || t.valor > m.valor ? t : m), null);
+  return {
+    dia, mesAnterior: antes ? anterior.mes : null,
+    total: arred(soma(compras, t => t.valor)),
+    gasto: arred(soma(compras.filter(t => !t.evento), t => t.valor)),
+    antes: antes ? arred(soma(antes, t => t.valor)) : null,
+    grupos: [...grupos.values()].filter(g => g.gasto > 0).sort((a, b) => b.gasto - a.gasto),
+    maior: maior && { descricao: maior.descricao, valor: maior.valor },
+  };
+}
+
+// O que chama atenção no mês em andamento. Recebe o resultado de ateAqui.
+function notarMes({ mesAnterior, total, gasto, antes, grupos, maior }) {
+  const achados = [];
+  if (antes !== null) {
+    const ref = nomeDoMes(mesAnterior), dif = gasto - antes;
+    if (Math.abs(dif) >= Math.max(100, antes * 0.1)) {
+      achados.push({ id: 'ritmo-do-mes', titulo: `Gastando ${dif > 0 ? 'mais' : 'menos'} que em ${ref}`, detalhe: `${fmt0(gasto)} em compras até aqui. Em ${ref}, neste mesmo ponto, eram ${fmt0(antes)}.` });
+    }
+    const alta = grupos.filter(g => g.antes !== null && g.gasto - g.antes >= 100 && g.gasto > g.antes * 1.3).sort((a, b) => (b.gasto - b.antes) - (a.gasto - a.antes))[0];
+    if (alta) achados.push({ id: 'categoria-do-mes', titulo: `${semParenteses(alta.nome)} acelerou`, detalhe: `${fmt0(alta.gasto)} até aqui, ${fmt0(alta.gasto - alta.antes)} a mais que no mesmo ponto de ${ref}.` });
+  }
+  if (maior && maior.valor >= 150 && maior.valor >= total * 0.3 && maior.valor < total) {
+    achados.push({ id: 'maior-compra', titulo: 'Uma compra pesou', detalhe: `${maior.descricao}, de ${fmt0(maior.valor)}, é ${pct(maior.valor / total)} de tudo que foi comprado no mês.` });
+  }
+  return achados;
+}
+
 module.exports = {
-  PARCELA, arred, soma, doDiaADia, categoriaDe, nomeDoMes,
-  aplicarProvisoes, totalDe, preverMes, limiteDaSemana, saldoPorDia, creditoDoMes, folegoDoVR, acharSaidas, aprender,
+  PARCELA, arred, soma, fmt0, doDiaADia, categoriaDe, nomeDoMes,
+  aplicarProvisoes, totalDe, preverMes, limiteDaSemana, saldoPorDia, creditoDoMes, folegoDoVR, acharSaidas, aprender, ateAqui, notarMes,
 };

@@ -125,6 +125,9 @@ button.linha:active, button.meta-l:active { opacity: 0.5; } .aviso:active, .f-bt
 .rosca-p { position: absolute; left: 0; top: 0; font-size: 13px; color: var(--cinza); opacity: calc(1 - var(--k) * 5); pointer-events: none; transition: color 0.2s; } .rosca:not(.frente) .rosca-p { display: none; } .rosca-p.on { color: var(--tinta); font-weight: 500; }
 .rosca-mudou { position: absolute; left: 50%; top: -14px; transform: translateX(-50%); padding: 6px 12px; border-radius: 99px; background: var(--claro); font-size: 14px; font-weight: 500; color: var(--rosa); white-space: nowrap; animation: entra 0.4s var(--mola); }
 .partes { display: flex; gap: 3px; height: 40px; margin: 28px 0 12px; } .partes i { flex: 1 0 5px; border-radius: 8px; background: var(--trilha); } .partes i:first-child { background: var(--rosa); }
+.partes.fina { height: 12px; margin: 24px 0 12px; } .partes.fina i { flex-basis: 6px; border-radius: 6px; }
+.pago, .partes .pago { background: var(--rosa); } .guardado, .partes .guardado { background: var(--tinta); } .falta, .partes .falta { background: var(--trilha); }
+.cor { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 9px; }
 
 /* Colunas mês a mês e semana a semana */
 .colunas-n { font-size: 13px; color: var(--cinza); } .colunas-v { font-size: 26px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.15; }

@@ -43,7 +43,11 @@ function montarAbas(ctx, meses) {
     ...cats.map(c => [texto(c), ...meses.map(m => arred(soma(m.linhas.filter(t => categoriaDe(t) === c), t => t.valor)))]),
     [],
     ['Patrimônio', 'Valor', 'Total ou alvo'],
-    ...ctx.bens.map(b => [texto(b.nome), b.valor === null ? 'a preencher' : b.valor, b.alvo === null ? '' : b.alvo]),
+    ...ctx.bens.flatMap(b => [
+      [texto(b.nome), b.valor === null ? 'a preencher' : b.valor, b.alvo === null ? '' : b.alvo],
+      ...(b.guardado && b.guardado.parcelas ? [[texto(`${b.nome}: guardado para as parcelas`), b.guardado.parcelas.valor]] : []),
+      ...(b.guardado && b.guardado.chaves ? [[texto(`${b.nome}: guardado para as chaves`), b.guardado.chaves.valor]] : []),
+    ]),
   ];
   const gastos = [['Fatura', 'Data', 'Descrição', 'Valor', 'Categoria', 'Quem', 'Pago com', 'Evento']];
   [...meses].reverse().forEach(m => {
