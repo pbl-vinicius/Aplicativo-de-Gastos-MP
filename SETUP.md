@@ -94,7 +94,7 @@ Abra http://localhost:3000 no navegador. Se o dashboard carregar com os dados da
    - Faça upload do projeto ou conecte ao GitHub
 3. No mesmo projeto, clique em **New → Database → PostgreSQL**
 4. No serviço do app, vá em **Variables** e adicione as variáveis do `.env`. Em `DATABASE_URL`, use a referência `${{Postgres.DATABASE_URL}}`
-5. Railway vai gerar uma URL pública (ex: `https://mp-finance-production.up.railway.app`)
+5. Railway vai gerar uma URL pública (ex: `https://seu-app.up.railway.app`)
 6. Acesse essa URL — o app estará no ar!
 
 > O plano gratuito do Railway inclui 500 horas/mês — mais que suficiente para uso contínuo.
