@@ -272,18 +272,36 @@ function renderHome() {
     <header class="heroi"><h1 id="curva-t"></h1><div class="heroi-v" id="curva-val"></div><button class="heroi-l" id="curva-lbl" onclick="openSub('plano','Plano do mês')"></button></header>
     <div class="curva" id="curva"></div>
     <div class="eixo"><span>${dm(d.cicloInicio)}</span><span class="${foraDaRota() ? 'ruim' : ''}">${dm(d.cicloFim)}: ${d.previsao.sobraProjetada >= 0 ? 'devem sobrar' : 'devem faltar'} ${brl0(Math.abs(d.previsao.sobraProjetada))}</span></div>
+    ${d.saldos.media ? '<p class="media" id="media"></p>' : ''}
     ${avisoDoMes()}</div>
     <section class="cartao">
       ${linha({ cara: 'calendar-blank', nome: 'Esta semana', sub: s.resta >= 0 ? 'para gastar até ' + dm(s.ate) : 'passou ' + brl0(-s.resta), valor: brl0(Math.max(0, s.resta)), acao: "abrirParte('extrato')" })}
       ${linhaDoVale()}
     </section>
-    ${bloco('Gastos', passados.slice(0, 5).map(t => linhaGasto(t)).join('') || '<p class="vazio">Nenhuma compra neste mês ainda. O que passar na Carteira aparece aqui.</p>', '', "abrirParte('extrato')")}
+    ${bloco('Gastos', passados.slice(0, 5).map(t => linhaGasto(t)).join('') || '<p class="vazio">O que passar na Carteira ou for lançado no + aparece aqui.</p>', '', "abrirParte('extrato')")}
     ${d.provisoes.itens.length ? bloco('Provisionado', d.provisoes.itens.map(it => progresso(linhaDaProvisao(it, "abrirParte('provisionados')"))).join(''), '', "abrirParte('provisionados')") : ''}
     ${d.ateAqui.grupos.length ? bloco('Onde mais saiu', d.ateAqui.grupos.slice(0, 4).map(linhaDoGrupo).join(''), '', "abrirParte('categorias')") : ''}
-    ${d.aprendizados.length ? bloco('O que notei', `<div class="fila">${d.aprendizados.map(a => `<article class="dica"><h3>${esc(a.titulo)}</h3><p>${esc(a.detalhe)}</p></article>`).join('')}</div>`, '', '', 'livre') : ''}
+    ${d.aprendizados.length ? bloco('O que notei', `<div class="fila">${d.aprendizados.map(cartaoDaNota).join('')}</div>`, '<button class="lado" onclick="ocultarNotas()">Ocultar</button>', '', 'livre notas') : ''}
     ${vem.length ? bloco('Ainda vai cair', vem.slice(0, 4).map(t => linhaGasto(t)).join(''), aoLado(brl0(vem.reduce((t, x) => t + x.valor, 0)))) : ''}`;
   desenharCurva();
 }
+// Um achado por cartão: o ícone do assunto e os dois números que ele compara, um embaixo do outro.
+const CARA_DA_NOTA = { 'primeira-semana': 'calendar-blank', 'comida-depois-do-15': 'fork-knife', 'fim-de-semana': 'sun-horizon', pequenas: 'coins', 'maior-compra': 'tote-simple', 'ritmo-do-mes': 'gauge' };
+function cartaoDaNota(a, i) {
+  const maior = Math.max(...a.compara.map(c => c.valor)) || 1;
+  return `<article class="dica"><div class="dica-c">${bola(a.categoria ? aparencia(a.categoria) : CARA_DA_NOTA[a.id] || 'lightbulb')}<button class="fechar" onclick="ocultarNota(${i})" aria-label="Ocultar: ${esc(a.titulo)}">${ic('x')}</button></div>
+    <h3>${esc(a.titulo)}</h3>
+    ${a.compara.map(c => `<div class="dica-l"><span>${esc(c.nome)}</span><b>${esc(c.texto)}</b><i style="--p:${Math.max(3, c.valor / maior * 100)}%"></i></div>`).join('')}</article>`;
+}
+async function mudarNotas(corpo, msg, volta) {
+  try { await api('/notas', 'POST', corpo); await desenhar(true); toast(msg, () => api('/notas', 'POST', volta)); }
+  catch (e) { toast(e.message); }
+}
+function ocultarNota(i) {
+  const { chave } = dados.aprendizados[i];
+  mudarNotas({ ocultar: chave }, 'Oculto até o fim do mês', { mostrar: chave });
+}
+const ocultarNotas = () => mudarNotas({ desligado: true }, 'Seção oculta. Ela volta em Ajustes', { desligado: false });
 // Quanto um bem mudou desde a atualização anterior.
 const mudou = b => b.historico.length < 2 ? 0 : b.historico.at(-1).valor - b.historico.at(-2).valor;
 
@@ -292,8 +310,11 @@ const mudou = b => b.historico.length < 2 ? 0 : b.historico.at(-1).valor - b.his
 const COMECO = 6.1, CHEGADA = 93.9; // % da largura: o primeiro e o último dia ficam alinhados com o texto
 function calcular(d) {
   const real = d.saldos.dias, total = d.previsao.totalDias, hoje = real.length - 1, fim = d.previsao.sobraProjetada - Math.max(0, d.metaEconomia), restam = total - 1 - hoje;
-  const c = { inicio: Date.parse(d.cicloInicio + 'T00:00:00Z'), total, hoje, real, dia: i => i <= hoje ? real[i] : real[hoje] + (fim - real[hoje]) * (i - hoje) / restam };
-  const todos = [...real, d.saldos.inicial, fim], max = Math.max(...todos), min = Math.min(...todos);
+  const media = d.saldos.media && d.saldos.media.dias, desce = media ? media[hoje] - media[total - 1] : 0;
+  // O que falta do mês segue o desenho da média, mais íngreme nos dias em que sempre sai mais.
+  const parte = i => desce > 0 ? (media[hoje] - media[i]) / desce : (i - hoje) / restam;
+  const c = { inicio: Date.parse(d.cicloInicio + 'T00:00:00Z'), total, hoje, real, media, dia: i => i <= hoje ? real[i] : real[hoje] + (fim - real[hoje]) * parte(i) };
+  const todos = [...real, ...(media || []), d.saldos.inicial, fim], max = Math.max(...todos), min = Math.min(...todos);
   c.x = i => total === 1 ? 50 : COMECO + i / (total - 1) * (CHEGADA - COMECO);
   c.y = v => 4 + (max - v) / ((max - min) || 1) * 90;
   return c;
@@ -312,10 +333,13 @@ let curvaVista = '';
 function desenharCurva() {
   const c = calc, reais = c.real.map((v, i) => [c.x(i), c.y(v)]), fim = c.total - 1, ruim = foraDaRota() ? ' ruim' : '';
   reais.unshift([0, reais[0][1]]); // a linha entra pela borda da tela
+  const futuro = Array.from({ length: c.total - c.hoje }, (_, k) => [c.x(c.hoje + k), c.y(c.dia(c.hoje + k))]);
+  const media = c.media && [[0, c.y(dados.saldos.inicial)], ...c.media.map((v, i) => [c.x(i), c.y(v)]), [100, c.y(c.media.at(-1))]];
   $('curva').innerHTML = `
-    <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Quanto dá para gastar, dia a dia, com a previsão até o fim do mês">
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Quanto dá para gastar, dia a dia, com a previsão até o fim do mês${media ? ' e a média dos meses anteriores' : ''}">
+      ${media ? `<path class="media-f" d="${suave(media)}V100H0Z"/><path class="media-l" d="${suave(media)}"/>` : ''}
       <line class="mira" id="mira" y1="0" y2="100"/>
-      ${c.hoje < fim ? `<path class="prev${ruim}" d="M${reais.at(-1).join(' ')}L${c.x(fim)} ${c.y(c.dia(fim))}"/>` : ''}
+      ${c.hoje < fim ? `<path class="prev${ruim}" d="${suave(futuro)}"/>` : ''}
       <path class="real" d="${suave(reais)}"/>
     </svg>
     ${c.hoje < fim ? `<i class="chegada${ruim}" style="left:${c.x(fim)}%;top:${c.y(c.dia(fim))}%"></i>` : ''}<i class="ponto" id="ponto"></i>`;
@@ -348,6 +372,11 @@ function lerCurva(i) {
   $('curva-val').textContent = lendo ? brl0(v) : brl0(h.valor);
   const ate = `para gastar até ${Number(d.cicloFim.slice(8, 10))} de ${nomeMes(d.cicloFim)}`;
   $('curva-lbl').innerHTML = lendo ? ate : (d.saldoRestante >= 0 ? `${brl0(d.saldoRestante)} ${ate}` : `o mês já passou ${brl0(-d.saldoRestante)} do limite`) + SETA;
+  if (c.media) {
+    const dif = c.real[c.hoje] - c.media[c.hoje], nomes = d.saldos.media.meses.map(m => nomeMes(m + '-01').slice(0, 3)), quais = nomes.length > 1 ? nomes.slice(0, -1).join(', ') + ' e ' + nomes.at(-1) : nomes[0];
+    const festa = d.ateAqui.grupos.filter(g => g.evento).reduce((t, g) => t + g.gasto, 0);
+    $('media').innerHTML = `<span><i></i>Média de ${quais}</span><span>${lendo ? 'restariam ' + brl0(c.media[i]) : Math.abs(dif) < 20 ? 'gastou igual' : `gastou ${brl0(Math.abs(dif))} a ${dif > 0 ? 'menos' : 'mais'}`}</span>${!lendo && dif < 0 && festa >= 100 ? `<small>Viagem e festa são ${brl0(Math.min(festa, -dif))} disso</small>` : ''}`;
+  }
   $('ponto').style.left = c.x(dia) + '%'; $('ponto').style.top = c.y(v) + '%';
   $('curva').classList.toggle('lendo', lendo);
   $('mira').setAttribute('x1', c.x(dia)); $('mira').setAttribute('x2', c.x(dia));
@@ -629,7 +658,7 @@ function cartaoMeta(b) {
 function cartaoInvestimentos() {
   const inv = dados.bens.filter(b => b.tipo === 'investimento' && b.valor > 0), dif = inv.reduce((s, b) => s + mudou(b), 0), ultima = inv.map(b => b.atualizadoEm || '').sort().at(-1);
   return !inv.length ? '' : `<button class="meta" onclick="goMain('investir')">
-    <span class="meta-n">Investimentos</span><span class="meta-s">${Math.abs(dif) >= 1 ? `${dif > 0 ? '+' : '-'}${brl0(Math.abs(dif))} desde a última vez` : `Em ${plural(inv.length, 'lugar', 'lugares')}`}</span>
+    <span class="meta-n">Investimentos</span><span class="meta-e">${Math.abs(dif) >= 1 ? `${dif > 0 ? '+' : '-'}${brl0(Math.abs(dif))} desde a última vez` : `Em ${plural(inv.length, 'lugar', 'lugares')}`}</span>
     ${figura({ nome: 'Investimentos' })}
     <span class="meta-v">${brl0(inv.reduce((s, b) => s + b.valor, 0))}</span><span class="meta-p">${ultima ? 'Valores de ' + dm(ultima) : ''}</span>
   </button>`;
@@ -1218,6 +1247,8 @@ async function renderAjustes() {
     <button class="f-btn" onclick="salvarVR('${mes}')">Salvar</button>
     <div class="f-msg" id="aj-vr-st"></div>`;
   const quando = iso => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às');
+  const { desligado } = dados.notas;
+  $('aj-notas').innerHTML = `<h2 class="bloco-t">Início</h2>${linha({ cara: desligado ? 'eye-slash' : 'lightbulb', nome: 'O que notei', sub: desligado ? 'seção oculta' : 'aparece na Início', valor: `<i class="chip-mini">${desligado ? 'Mostrar' : 'Ocultar'}</i>`, acao: `mudarNotas({ desligado: ${!desligado} }, '${desligado ? 'Seção de volta na Início' : 'Seção oculta'}', { desligado: ${desligado} })` })}`;
   const { pessoas } = await api('/carteira');
   $('aj-carteira').innerHTML = `<h2 class="bloco-t">Carteira do iPhone</h2>${pessoas.map(p => {
     const recusada = p.recusada && (!p.ultima || p.recusada > p.ultima);

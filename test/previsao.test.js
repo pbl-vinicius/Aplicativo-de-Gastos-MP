@@ -55,6 +55,20 @@ test('saldo por dia desce com as compras e termina no saldo de hoje', () => {
   assert.strictEqual(s.dias[3], 6000 - 1000 - P.totalDe(linhas));
 });
 
+test('a média dos meses anteriores desce do mesmo ponto, sem festa e sem o que está provisionado', () => {
+  const comFesta = mesIgual('2027-01', 20);
+  comFesta.transacoes.push(compra(limitesDoMes('2027-01').inicio, 900, 'Viagens', { evento: 'Viagem' }));
+  // Janeiro pesa o dobro de dezembro: 2/3 de 20 mais 1/3 de 50 dá 30 por dia.
+  const base = { mes: '2027-02', inicial: 1000, anteriores: [mesIgual('2026-12', 50), comFesta] };
+  const m = P.saldoDaMedia({ ...base, transacoes: [] });
+  assert.deepStrictEqual(m.meses, ['2026-12', '2027-01']);
+  assert.strictEqual(m.dias.length, 28);
+  assert.deepStrictEqual([m.dias[0], m.dias[9], m.dias[27]], [970, 700, 160]);
+  const p = P.saldoDaMedia({ ...base, transacoes: [fixo(100, 'Comida fora', 'provisionados')] });
+  assert.deepStrictEqual([p.dias[0], p.dias[9]], [1000, 800], 'os primeiros 100 já estavam separados');
+  assert.strictEqual(P.saldoDaMedia({ mes: '2027-02', inicial: 1000, transacoes: [] }), null);
+});
+
 test('o limite da semana não encolhe a cada compra', () => {
   const base = { mes: '2027-02', hoje: '2027-01-27', receita: 6000, meta: 1000 };
   const antes = P.limiteDaSemana({ ...base, transacoes: [fixo(2200)] });
@@ -134,6 +148,7 @@ test('compara as compras do mês com o mesmo ponto do mês passado', () => {
   assert.deepStrictEqual(a.grupos.map(g => [g.nome, g.evento, g.gasto, g.antes]), [['Réveillon', true, 400, null], ['Mercado', false, 300, 200], ['Casa', false, 50, 0]]);
   assert.deepStrictEqual(P.notarMes(a).map(x => x.id), ['ritmo-do-mes', 'categoria-do-mes', 'maior-compra']);
   assert.match(P.notarMes(a)[0].titulo, /mais que em dezembro/);
+  assert.deepStrictEqual(P.notarMes(a)[1].compara.map(c => c.valor), [300, 200]);
 
   const semNome = dezembro.map(t => ({ ...t, categoria: '' }));
   const c = P.ateAqui({ mes: '2027-01', hoje: '2027-01-03', transacoes: janeiro, anterior: { mes: '2026-12', transacoes: semNome } });

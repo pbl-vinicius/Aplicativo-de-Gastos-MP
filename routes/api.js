@@ -97,7 +97,7 @@ router.get('/dashboard', async (req, res) => {
       categoriasHistorico: ctx.categoriasHistorico,
       // Só com o banco: previsão, semana, VR, plano e patrimônio.
       ...(ctx.noBanco ? Object.fromEntries(['noBanco', 'mes', 'rendas', 'metaPara', 'planejado', 'planejadas', 'previsao', 'semana', 'saldos', 'vr', 'comprasVR',
-        'saidas', 'plano', 'ateAqui', 'aprendizados', 'bens'].map(k => [k === 'mes' ? 'mesChave' : k, ctx[k]])) : {}),
+        'saidas', 'plano', 'ateAqui', 'aprendizados', 'notas', 'bens'].map(k => [k === 'mes' ? 'mesChave' : k, ctx[k]])) : {}),
     });
   } catch (err) {
     console.error('/api/dashboard error:', err.message);
@@ -452,6 +452,8 @@ if (inbox.noBanco) {
 
   router.post('/vr/saldo', mudar(b => inbox.informarSaldoVR(b.valor)));
   router.post('/vr', mudar(b => inbox.mudarVR(b)));
+
+  router.post('/notas', mudar(b => inbox.mudarNotas(b)));
 
   router.post('/planejadas', mudar(b => inbox.criarPlanejada(b)));
   router.patch('/planejadas/:id', mudar((b, id) => inbox.mudarPlanejada(id, b)));

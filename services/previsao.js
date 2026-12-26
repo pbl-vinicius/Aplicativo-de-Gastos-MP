@@ -59,6 +59,39 @@ function ritmoPorCategoria(compras, dias, corte) {
   return r;
 }
 
+// Os meses fechados que servem de referência, do mais antigo ao mais novo, e o peso de cada um:
+// o mais recente pesa mais.
+function mesesDeReferencia(anteriores) {
+  const uteis = anteriores
+    .map(m => {
+      const l = limitesDoMes(m.mes);
+      return { mes: m.mes, inicio: l.inicio, compras: m.transacoes.filter(doDiaADia), dias: diasEntre(l.inicio, l.fim) + 1 };
+    })
+    .filter(m => m.compras.length >= MINIMO_DE_COMPRAS);
+  return uteis.map((m, i) => ({ ...m, peso: (i + 1) / (uteis.length * (uteis.length + 1) / 2) }));
+}
+
+/**
+ * Quanto restaria no fim de cada dia do ciclo se as compras seguissem a média dos meses
+ * anteriores, saindo do mesmo valor livre deste mês. Viagem e festa ficam fora, porque não se
+ * repetem, e o que já está provisionado cobre a compra da mesma categoria.
+ */
+function saldoDaMedia({ mes, transacoes, anteriores = [], inicial }) {
+  const referencias = mesesDeReferencia(anteriores);
+  if (!referencias.length) return null;
+  const { inicio, fim } = limitesDoMes(mes);
+  const provisao = {}, gasto = {}, dias = [];
+  transacoes.filter(t => t.secao === 'provisionados').forEach(t => { const c = categoriaDe(t); provisao[c] = (provisao[c] || 0) + t.valor; });
+  for (let i = 0, total = diasEntre(inicio, fim) + 1; i < total; i += 1) {
+    referencias.forEach(m => m.compras.filter(t => !t.evento && t.data === somarDias(m.inicio, i)).forEach(t => {
+      const c = categoriaDe(t);
+      gasto[c] = (gasto[c] || 0) + t.valor * m.peso;
+    }));
+    dias.push(arred(inicial - soma(Object.entries(gasto), ([c, v]) => Math.max(0, v - (provisao[c] || 0)))));
+  }
+  return { meses: referencias.map(m => m.mes), dias };
+}
+
 /**
  * Previsão do ciclo.
  *   transacoes: linhas do mês (fixos, provisões e lançados)
@@ -75,23 +108,17 @@ function preverMes({ mes, hoje, transacoes, anteriores = [], receita, meta, plan
   const faltam = totalDias - dia;
 
   const compras = transacoes.filter(t => doDiaADia(t) && t.data <= hoje);
-  const referencias = anteriores
-    .map(m => {
-      const l = limitesDoMes(m.mes);
-      return { compras: m.transacoes.filter(doDiaADia), dias: diasEntre(l.inicio, l.fim) + 1 };
-    })
-    .filter(m => m.compras.length >= MINIMO_DE_COMPRAS);
+  const referencias = mesesDeReferencia(anteriores);
 
   const corte = Math.max(300, 5 * mediana([...compras, ...referencias.flatMap(m => m.compras)].map(t => t.valor)));
   const atual = ritmoPorCategoria(compras, dia, corte);
   const historico = {};
-  const pesos = referencias.map((_, i) => (i + 1) / (referencias.length * (referencias.length + 1) / 2));
-  referencias.forEach((m, i) => {
+  referencias.forEach(m => {
     Object.entries(ritmoPorCategoria(m.compras, m.dias, corte)).forEach(([c, v]) => {
-      historico[c] = (historico[c] || 0) + v * pesos[i];
+      historico[c] = (historico[c] || 0) + v * m.peso;
     });
   });
-  const grandesPorDia = soma(referencias.map((m, i) => pesos[i] * soma(m.compras.filter(t => !t.evento && t.valor >= corte), t => t.valor) / m.dias));
+  const grandesPorDia = soma(referencias.map(m => m.peso * soma(m.compras.filter(t => !t.evento && t.valor >= corte), t => t.valor) / m.dias));
   // Compra grande que já está na lista de planejadas não conta duas vezes.
   const grandes = Math.max(0, grandesPorDia * faltam - planejado);
   const peso = referencias.length ? dia / (dia + DIAS_DE_CONFIANCA) : 1;
@@ -298,6 +325,10 @@ const nomeDoMes = chave => NOMES[Number(chave.slice(5)) - 1];
 const pct = v => Math.round(v * 100) + '%';
 const semParenteses = nome => nome.replace(/ \(.*\)$/, '');
 
+// Cada achado traz o assunto (id e, se houver, categoria), a frase inteira em "detalhe" e os dois
+// números que a tela põe lado a lado em "compara": { nome, valor, texto }.
+const lado = (nome, valor, texto) => ({ nome, valor: arred(valor), texto: texto || fmt0(valor) });
+
 // anteriores: [{ mes, transacoes }] do mais antigo ao mais novo, só meses fechados.
 function aprender(anteriores) {
   const uteis = anteriores
@@ -312,7 +343,7 @@ function aprender(anteriores) {
   // Primeira semana do ciclo. Uma semana "normal" leva 23% do mês.
   const naPrimeira = soma(recentes, m => soma(m.compras.filter(t => t.data <= somarDias(m.inicio, 6)), t => t.valor)) / total;
   if (naPrimeira >= 0.28) {
-    achados.push({ id: 'primeira-semana', titulo: 'O mês pesa logo no começo', detalhe: `${pct(naPrimeira)} do dia a dia sai nos 7 primeiros dias do ciclo. Uma semana normal levaria 23%.` });
+    achados.push({ id: 'primeira-semana', titulo: 'O mês pesa logo no começo', detalhe: `${pct(naPrimeira)} do dia a dia sai nos 7 primeiros dias do ciclo. Uma semana normal levaria 23%.`, compara: [lado('Nos 7 primeiros dias', naPrimeira, pct(naPrimeira)), lado('Numa semana normal', 0.23, '23%')] });
   }
 
   // Mercado e comida depois do dia 15, a pista de que o VR acabou.
@@ -328,12 +359,12 @@ function aprender(anteriores) {
   const subiu = cheios.filter(c => c.depois > c.antes * 1.5);
   if (cheios.length >= 3 && subiu.length >= cheios.length - 1) {
     const a = soma(cheios, c => c.antes) / cheios.length, b = soma(cheios, c => c.depois) / cheios.length;
-    achados.push({ id: 'comida-depois-do-15', titulo: 'Comida sobe depois do dia 15', detalhe: `Mercado e comida no cartão vão de ${fmt0(a)} para ${fmt0(b)} por dia. É o que se espera quando o vale acaba.` });
+    achados.push({ id: 'comida-depois-do-15', titulo: 'Comida sobe depois do dia 15', detalhe: `Mercado e comida no cartão vão de ${fmt0(a)} para ${fmt0(b)} por dia. É o que se espera quando o vale acaba.`, compara: [lado('Do dia 16 em diante', b, fmt0(b) + ' por dia'), lado('Do dia 1 ao 15', a, fmt0(a) + ' por dia')] });
   }
 
   // Fim de semana: sexta a domingo são 43% dos dias.
   const fds = soma(todas.filter(t => [0, 5, 6].includes(new Date(t.data + 'T12:00:00Z').getUTCDay())), t => t.valor) / total;
-  if (fds >= 0.52) achados.push({ id: 'fim-de-semana', titulo: 'O fim de semana concentra', detalhe: `${pct(fds)} do dia a dia sai entre sexta e domingo, que são 43% dos dias.` });
+  if (fds >= 0.52) achados.push({ id: 'fim-de-semana', titulo: 'O fim de semana concentra', detalhe: `${pct(fds)} do dia a dia sai entre sexta e domingo, que são 43% dos dias.`, compara: [lado('De sexta a domingo', fds, pct(fds)), lado('Se todo dia fosse igual', 0.43, '43%')] });
 
   // Categoria que mais subiu no último mês fechado.
   const ultimo = recentes[recentes.length - 1], antes = recentes.slice(0, -1);
@@ -343,11 +374,14 @@ function aprender(anteriores) {
     .map(([c, v]) => ({ c, v, media: soma(passados, p => p[c] || 0) / passados.length }))
     .filter(x => x.media >= 100 && x.v > x.media * 1.3 && x.v - x.media > 150)
     .sort((x, y) => (y.v - y.media) - (x.v - x.media));
-  if (altas.length) achados.push({ id: 'categoria-subiu', titulo: `${semParenteses(altas[0].c)} subiu`, detalhe: `Foram ${fmt0(altas[0].v)} em ${nomeDoMes(ultimo.mes)}, contra uma média de ${fmt0(altas[0].media)} nos meses anteriores.` });
+  if (altas.length) achados.push({ id: 'categoria-subiu', categoria: altas[0].c, titulo: `${semParenteses(altas[0].c)} subiu`, detalhe: `Foram ${fmt0(altas[0].v)} em ${nomeDoMes(ultimo.mes)}, contra uma média de ${fmt0(altas[0].media)} nos meses anteriores.`, compara: [lado('Em ' + nomeDoMes(ultimo.mes), altas[0].v), lado('Média dos meses anteriores', altas[0].media)] });
 
   // Compras pequenas do último mês.
   const pequenas = ultimo.compras.filter(t => t.valor <= 50);
-  if (pequenas.length >= 20) achados.push({ id: 'pequenas', titulo: 'As pequenas somam', detalhe: `${pequenas.length} compras de até R$ 50 deram ${fmt0(soma(pequenas, t => t.valor))} em ${nomeDoMes(ultimo.mes)}.` });
+  if (pequenas.length >= 20) {
+    const v = soma(pequenas, t => t.valor), n = ultimo.compras.length - pequenas.length;
+    achados.push({ id: 'pequenas', titulo: 'Compras pequenas somaram', detalhe: `${pequenas.length} compras de até R$ 50 deram ${fmt0(v)} em ${nomeDoMes(ultimo.mes)}.`, compara: [lado(`${pequenas.length} de até R$ 50 em ${nomeDoMes(ultimo.mes)}`, v), lado(n === 1 ? 'A outra compra' : `As outras ${n} compras`, soma(ultimo.compras, t => t.valor) - v)] });
+  }
   return achados;
 }
 
@@ -399,18 +433,18 @@ function notarMes({ mesAnterior, total, gasto, antes, grupos, maior }) {
   if (antes !== null) {
     const ref = nomeDoMes(mesAnterior), dif = gasto - antes;
     if (Math.abs(dif) >= Math.max(100, antes * 0.1)) {
-      achados.push({ id: 'ritmo-do-mes', titulo: `Gastando ${dif > 0 ? 'mais' : 'menos'} que em ${ref}`, detalhe: `${fmt0(gasto)} em compras até aqui. Em ${ref}, neste mesmo ponto, eram ${fmt0(antes)}.` });
+      achados.push({ id: 'ritmo-do-mes', titulo: `Gastando ${dif > 0 ? 'mais' : 'menos'} que em ${ref}`, detalhe: `${fmt0(gasto)} em compras até aqui. Em ${ref}, neste mesmo ponto, eram ${fmt0(antes)}.`, compara: [lado('Neste mês', gasto), lado(`Mesmo ponto de ${ref}`, antes)] });
     }
     const alta = grupos.filter(g => g.antes !== null && g.gasto - g.antes >= 100 && g.gasto > g.antes * 1.3).sort((a, b) => (b.gasto - b.antes) - (a.gasto - a.antes))[0];
-    if (alta) achados.push({ id: 'categoria-do-mes', titulo: `${semParenteses(alta.nome)} acelerou`, detalhe: `${fmt0(alta.gasto)} até aqui, ${fmt0(alta.gasto - alta.antes)} a mais que no mesmo ponto de ${ref}.` });
+    if (alta) achados.push({ id: 'categoria-do-mes', categoria: alta.nome, titulo: `${semParenteses(alta.nome)} acelerou`, detalhe: `${fmt0(alta.gasto)} até aqui, ${fmt0(alta.gasto - alta.antes)} a mais que no mesmo ponto de ${ref}.`, compara: [lado('Neste mês', alta.gasto), lado(`Mesmo ponto de ${ref}`, alta.antes)] });
   }
   if (maior && maior.valor >= 150 && maior.valor >= total * 0.3 && maior.valor < total) {
-    achados.push({ id: 'maior-compra', titulo: 'Uma compra pesou', detalhe: `${maior.descricao}, de ${fmt0(maior.valor)}, é ${pct(maior.valor / total)} de tudo que foi comprado no mês.` });
+    achados.push({ id: 'maior-compra', titulo: 'Uma compra pesou', detalhe: `${maior.descricao}, de ${fmt0(maior.valor)}, é ${pct(maior.valor / total)} de tudo que foi comprado no mês.`, compara: [lado(maior.descricao, maior.valor), lado('Todas as outras do mês', total - maior.valor)] });
   }
   return achados;
 }
 
 module.exports = {
   PARCELA, arred, soma, fmt0, doDiaADia, categoriaDe, nomeDoMes,
-  aplicarProvisoes, totalDe, preverMes, limiteDaSemana, saldoPorDia, creditoDoMes, folegoDoVR, acharSaidas, aprender, ateAqui, notarMes,
+  aplicarProvisoes, totalDe, preverMes, limiteDaSemana, saldoPorDia, saldoDaMedia, creditoDoMes, folegoDoVR, acharSaidas, aprender, ateAqui, notarMes,
 };

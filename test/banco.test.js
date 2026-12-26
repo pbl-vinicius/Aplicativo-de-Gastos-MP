@@ -322,6 +322,24 @@ test('provisionado vale só no mês escolhido', async () => {
   await db.q("DELETE FROM recorrentes WHERE descricao IN ('Presente', 'Revisão')");
 });
 
+test('o que notei some quando é ocultado e volta quando ele pede', async () => {
+  const chaves = async () => (await painel()).aprendizados.map(a => a.chave);
+  const { linha: grande } = await pedir('POST', '/gastos', { valor: '3000', descricao: 'Geladeira', categoria: 'Outros' });
+  const { linha: outra } = await pedir('POST', '/gastos', { valor: '400', descricao: 'Tapete', categoria: 'Outros' });
+  const antes = await chaves();
+  assert.ok(antes.includes('maior-compra'));
+  await pedir('POST', '/notas', { ocultar: antes[0] });
+  assert.ok(!(await chaves()).includes(antes[0]));
+  await pedir('POST', '/notas', { mostrar: antes[0] });
+  assert.deepStrictEqual(await chaves(), antes);
+  await pedir('POST', '/notas', { desligado: true });
+  assert.deepStrictEqual([await chaves(), (await painel()).notas.desligado], [[], true]);
+  await pedir('POST', '/notas', { desligado: false });
+  assert.deepStrictEqual(await chaves(), antes);
+  await pedir('DELETE', '/gastos/' + grande);
+  await pedir('DELETE', '/gastos/' + outra);
+});
+
 test('renomear o parcelado mantém o carro ligado às parcelas', async () => {
   const r = (await pedir('GET', '/recorrentes')).itens.find(x => x.descricao === 'Carro');
   await pedir('PATCH', `/recorrentes/${r.id}`, { descricao: 'Carro novo', valor: 1100, categoria: 'Outros', escopo: 'sempre' });

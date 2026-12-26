@@ -203,10 +203,10 @@ async function apagarBem(id) { await q('DELETE FROM bens WHERE id = $1', [id]); 
 async function getContextoCompleto() {
   const mes = mesAtual(), hoje = hojeISO();
   const { fim } = limitesDoMes(mes);
-  const [dados, ajustes, planejadas, leituras, plano, bens] = await Promise.all([
+  const [dados, ajustes, planejadas, leituras, plano, bens, notas] = await Promise.all([
     carregar(mes), lerConfig('ajustes', {}),
     q("SELECT * FROM planejadas WHERE estado = 'aberta' AND mes >= $1 ORDER BY mes, id", [mes]),
-    q('SELECT * FROM vr_saldos ORDER BY data, id'), lerConfig('plano:' + mes), patrimonio(mes),
+    q('SELECT * FROM vr_saldos ORDER BY data, id'), lerConfig('plano:' + mes), patrimonio(mes), lerNotas(mes),
   ]);
   const metaPadrao = ajustes.meta || 0;
   const brutas = dados.transacoes(mes);
@@ -231,6 +231,12 @@ async function getContextoCompleto() {
 
   const ateAqui = P.ateAqui({ mes, hoje, transacoes: brutas, anterior: fechados[fechados.length - 1] });
 
+  const saldos = P.saldoPorDia({ mes, hoje, transacoes: brutas, receita, meta: metaEconomia, planejado });
+  const media = P.saldoDaMedia({ mes, transacoes: brutas, anteriores: fechados.slice(-3), inicial: saldos.inicial });
+  // Com a média desenhada na linha do mês, comparar o total só com o mês passado diria outra coisa.
+  const achados = [...P.notarMes(ateAqui).filter(a => !media || a.id !== 'ritmo-do-mes'), ...P.aprender(fechados.slice(-5))]
+    .map(a => ({ ...a, chave: a.categoria ? `${a.id}:${a.categoria}` : a.id }));
+
   const historico = {}, categoriasHistorico = {};
   dados.meses.forEach(m => {
     const l = P.aplicarProvisoes(dados.transacoes(m)).linhas;
@@ -252,9 +258,9 @@ async function getContextoCompleto() {
     categorias: porCategoria(linhas), categoriasHistorico, historico,
     transacoes: linhas.filter(t => t.valor !== 0),
     previsao, semana, vr, saidas,
-    saldos: P.saldoPorDia({ mes, hoje, transacoes: brutas, receita, meta: metaEconomia, planejado }),
+    saldos: { ...saldos, media },
     plano: acompanharPlano(plano, brutas, hoje, fim, previsao), planejadas: compras,
-    ateAqui, aprendizados: [...P.notarMes(ateAqui), ...P.aprender(fechados.slice(-5))].slice(0, 5), bens,
+    ateAqui, aprendizados: notas.desligado ? [] : achados.filter(a => !notas.ocultas.includes(a.chave)).slice(0, 5), notas, bens,
     comprasVR: dados.vr.filter(c => c.mes === mes),
   };
 }
@@ -334,6 +340,24 @@ async function mudarPlanejada(id, { acao }) {
     if (p) await q('UPDATE planejadas SET mes = $2 WHERE id = $1', [id, somarMeses(p.mes, 1)]);
   } else if (acao === 'apagar') await q('DELETE FROM planejadas WHERE id = $1', [id]);
   else return { ok: false, erro: 'Ação desconhecida.' };
+  return { ok: true };
+}
+
+// ─── O que notei ──────────────────────────────────────────
+// O que foi ocultado vale até o fim do mês: no seguinte os números já são outros.
+
+async function lerNotas(mes) {
+  const n = await lerConfig('notas', {});
+  return { desligado: Boolean(n.desligado), ocultas: n.mes === mes ? n.ocultas : [] };
+}
+/** { ocultar: chave }, { mostrar: chave } ou { desligado: true | false }, que vale para a seção inteira. */
+async function mudarNotas({ ocultar, mostrar, desligado }) {
+  const mes = mesAtual(), n = await lerNotas(mes);
+  if (typeof desligado === 'boolean') { n.desligado = desligado; if (!desligado) n.ocultas = []; }
+  else if (typeof ocultar === 'string' && ocultar && ocultar.length <= 80) n.ocultas = [...new Set([...n.ocultas, ocultar])].slice(-50);
+  else if (typeof mostrar === 'string') n.ocultas = n.ocultas.filter(c => c !== mostrar);
+  else return { ok: false, erro: 'Pedido inválido.' };
+  await gravarConfig('notas', { mes, ...n });
   return { ok: true };
 }
 
@@ -497,6 +521,6 @@ async function estadoCarteira() {
 
 module.exports = {
   getContextoCompleto, transacoesDoMes, mesDoBanco, patrimonio, salvarBem, guardarPara, apagarBem,
-  aplicarPlano, desfazerPlano, criarPlanejada, mudarPlanejada, informarSaldoVR, mudarVR,
+  aplicarPlano, desfazerPlano, criarPlanejada, mudarPlanejada, informarSaldoVR, mudarVR, mudarNotas,
   listarRecorrentes, salvarRecorrente, encerrarRecorrente, marcarCancelar, getMetas, setMeta, deleteMeta, anotarCarteira, estadoCarteira,
 };

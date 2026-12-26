@@ -42,6 +42,8 @@ services/
 public/
   index.html, app.css, app.js   o app
   rosca.js             gráfico de vidro (WebGL2, sem biblioteca)
+  servicos.js, logos/  logo e página de cancelamento de cada assinatura
+  ilustras.css, ilustras/   ilustrações das metas, em camadas animadas
   planilha.html        página do modo antigo
 ```
 
