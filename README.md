@@ -17,8 +17,8 @@ App de finanças do casal: quanto dá para gastar hoje, para onde o dinheiro foi
 |---|---|
 | Início | Quanto pode gastar hoje, linha do mês com a previsão, semana, vale, últimos gastos, onde mais saiu, o que o app notou e o que ainda vai cair |
 | Gastos | Extrato, categorias e fixos, em qualquer mês |
-| Metas | Quanto guardar no mês, reserva, casa, carro e compras planejadas |
-| Investir | Quanto tem em cada investimento |
+| Metas | Quanto guardar no mês, quanto já foi pago da casa e do carro, e compras planejadas |
+| Investir | Total investido, separado em reserva e livre, com cada lugar e quanto rende |
 
 A foto do topo abre o resto: chat, simular compra, plano do mês, limites, categorias e ajustes. O sino mostra o que falta conferir.
 

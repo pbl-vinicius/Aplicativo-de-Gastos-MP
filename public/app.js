@@ -68,7 +68,7 @@ function aparenciaDoBem(b) {
   if (tem(/casa|apart|im[oó]vel/)) return 'house-simple';
   if (tem(/carro|moto/)) return 'car-profile';
   if (tem(/coinbase|bitcoin|cripto/)) return 'currency-btc';
-  if (tem(/caixinha|poupan/)) return 'piggy-bank';
+  if (tem(/caixinha|cofrinho|poupan/)) return 'piggy-bank';
   if (tem(/etf|a[cç][oõ]es|fundo/)) return 'chart-line-up';
   if (b.tipo === 'investimento') return tem(/pago|cdb|renda/) ? 'hand-coins' : 'coins';
   return 'flag';
@@ -652,29 +652,21 @@ function cartaoMeta(b) {
   const g = b.guardado, separado = g ? (g.parcelas ? g.parcelas.valor : 0) + (g.chaves ? g.chaves.valor : 0) : 0;
   const pe = separado ? `Mais ${brl0(separado)} guardados para ela` : prox ? `Próxima parcela em ${dm(prox.data)}, ${brl0(prox.valor)}` : b.parcelas ? `${b.parcelas.pagas} de ${b.parcelas.total} parcelas pagas` : b.atualizadoEm ? 'Atualizado em ' + dm(b.atualizadoEm) : 'Nunca atualizado';
   return `<button class="meta" onclick="abrirMetaDe(${b.id})">
-    <span class="meta-n">${esc(b.nome)}</span><span class="meta-e">${completa ? 'Completa' : b.valor === null ? 'Sem valor ainda' : b.alvo ? 'Faltam ' + brl0(falta) + (b.chaves ? ' até as chaves' : '') : 'Sem alvo'}</span>
+    <span class="meta-n">${esc(b.nome)}</span><span class="meta-e">${completa ? 'Completa' : b.valor === null ? 'Sem valor ainda' : !b.alvo ? 'Sem alvo' : b.chaves ? b.pct + '% pago até as chaves' : (b.tipo === 'compra' ? b.pct + '% pago, faltam ' : 'Faltam ') + brl0(falta)}</span>
     ${figura(b)}
     <span class="meta-v">${brl0(b.valor || 0)}${b.alvo && !completa ? ` <span>/ ${fmt0(b.alvo)}</span>` : ''}</span>${b.pct === null || !ilustraDe(b) ? '' : medidor(b.pct, 'meta-i')}
     <span class="meta-p">${pe}</span>
   </button>`;
 }
-// Os investimentos entram como uma meta sem alvo; os detalhes ficam na aba deles.
-function cartaoInvestimentos() {
-  const inv = foraDaReserva().filter(b => b.valor > 0), dif = inv.reduce((s, b) => s + mudou(b), 0), ultima = inv.map(b => b.atualizadoEm || '').sort().at(-1);
-  return !inv.length ? '' : `<button class="meta" onclick="goMain('investir')">
-    <span class="meta-n">Investimentos</span><span class="meta-e">${Math.abs(dif) >= 1 ? `${dif > 0 ? '+' : '-'}${brl0(Math.abs(dif))} desde a última vez` : `Em ${plural(inv.length, 'lugar', 'lugares')}${naReserva().length ? ', fora a reserva' : ''}`}</span>
-    ${figura({ nome: 'Investimentos' })}
-    <span class="meta-v">${brl0(inv.reduce((s, b) => s + b.valor, 0))}</span><span class="meta-p">${ultima ? 'Valores de ' + dm(ultima) : ''}</span>
-  </button>`;
-}
+// Metas é o que já foi pago de cada coisa; o dinheiro guardado fica só na aba Investir.
 function renderMetas() {
-  const d = dados, metas = d.bens.filter(b => b.tipo !== 'investimento').sort((a, b) => (b.tipo === 'reserva') - (a.tipo === 'reserva')), p = d.previsao;
+  const d = dados, metas = d.bens.filter(b => b.tipo === 'compra'), p = d.previsao;
   const serie = Object.keys(d.historico).map(m => ({ rotulo: m, nome: mesDoHistorico(m), valor: d.historico[m].balanco, atual: m === d.mes })).filter(m => !m.atual && d.historico[m.rotulo].receita > 0).slice(-6);
   const estado = p.sobraProjetada >= d.metaEconomia ? `deve fechar, com sobra de ${brl0(p.sobraProjetada)}` : d.saidas.situacao === 'ok' ? `quase fecha, com sobra de ${brl0(p.sobraProjetada)}` : `faltam ${brl0(d.metaEconomia - p.sobraProjetada)} para fechar`;
   $('metas-body').innerHTML = `<div class="capa">
     ${heroi('Guardar em ' + nomeMes(d.mesChave), d.metaEconomia > 0 ? brl0(d.metaEconomia) : 'Sem meta', d.metaEconomia > 0 ? estado : 'diga quanto vocês querem guardar')}
     <div class="botoes dentro"><button class="chip" onclick="abrirMeta()">${d.metaEconomia > 0 ? 'Mudar' : 'Definir'}</button><button class="chip" onclick="openSub('plano','Plano do mês')">Ver plano</button></div></div>
-    <div class="fila">${metas.map(cartaoMeta).join('')}${cartaoInvestimentos()}</div>
+    ${metas.length ? `<div class="fila">${metas.map(cartaoMeta).join('')}</div>` : ''}
     <div><div class="fora"><button class="f-btn sec-b" onclick="abrirBem(null,'compra')">Criar outra meta</button></div>
     ${bloco('Compras planejadas', d.planejadas.length ? d.planejadas.map(c => linha({ cara: 'tote-simple', nome: esc(c.descricao), sub: c.mes === d.mesChave ? 'neste mês, já separado' : 'para ' + mesAno(c.mes), valor: brl0(c.valor), acao: `abrirPlanejada(${c.id})` })).join('')
       : '<p class="vazio">Vai comprar algo maior? Coloque aqui e o valor já sai do que dá para gastar.</p>', mais('abrirPlanejada()', 'Adicionar compra planejada'))}
@@ -736,7 +728,7 @@ function renderCasa(b) {
 const GUARDADOS = {
   parcelas: ['Quanto está guardado para as parcelas?', 'É o dinheiro separado para as parcelas grandes que ainda vão vencer. Quando uma vencer, eu desconto daqui.'],
   chaves: ['Quanto está guardado para antecipar?', 'É o que vai abater o saldo nas chaves, para financiar menos.'],
-  fgts: ['Quanto deve ter de FGTS nas chaves?', 'O FGTS fica preso até lá, então não entra no patrimônio.'],
+  fgts: ['Quanto deve ter de FGTS nas chaves?', 'O FGTS fica preso até lá, então não conta como guardado.'],
 };
 function abrirGuardado(id, para) {
   const b = dados.bens.find(x => x.id === id), g = b.guardado[para], valor = para === 'fgts' ? g : g && g.valor;
@@ -754,31 +746,37 @@ function salvarGuardado(id, para) {
 
 // ── Investir ─────────────────────────────────────────────────
 // Dinheiro guardado para a casa que não está em nenhum investimento cadastrado.
-const foraDaqui = b => (b.guardado ? [b.guardado.parcelas, b.guardado.chaves] : []).reduce((s, x) => s + (x && !x.onde ? x.valor : 0), 0);
-// A reserva dividida em vários lugares é a soma deles, então ela entra uma vez só no total.
+// Tudo é investimento, em dois grupos: o que forma a reserva e o que está livre. A reserva dividida é a soma dos lugares dela.
 const naReserva = () => dados.bens.filter(b => b.naReserva).sort((a, b) => (b.valor || 0) - (a.valor || 0));
-const foraDaReserva = () => dados.bens.filter(b => b.tipo === 'investimento' && !b.naReserva).sort((a, b) => (b.valor || 0) - (a.valor || 0));
+const livres = () => dados.bens.filter(b => b.tipo === 'investimento' && !b.naReserva).sort((a, b) => (b.valor || 0) - (a.valor || 0));
+function investido() {
+  const reserva = dados.bens.find(b => b.tipo === 'reserva'), somar = l => l.reduce((s, b) => s + (b.valor || 0), 0), todos = [...naReserva(), ...livres()];
+  const guardado = reserva ? reserva.valor || 0 : 0, livre = somar(livres());
+  return { reserva, todos, guardado, livre, total: guardado + livre, dif: todos.reduce((s, b) => s + mudou(b), 0), ultima: todos.map(b => b.atualizadoEm || '').sort().at(-1) };
+}
 function linhaDoInvestimento(b, total) {
   const m = mudou(b), sub = b.separado ? brl0(b.separado) + ' são da casa' : b.rende ? 'rende ' + esc(b.rende) : b.valor ? Math.max(1, Math.round(b.valor / total * 100)) + '% do total' : 'sem valor ainda';
   return linha({ cara: aparenciaDoBem(b), nome: esc(b.nome), sub, valor: b.valor === null ? '<i class="chip-mini">Informar</i>' : brl0(b.valor), abaixo: Math.abs(m) >= 1 ? (m > 0 ? '+' : '-') + brl0(Math.abs(m)) : '', acao: `abrirBem(${b.id})` });
 }
 function renderInvestir() {
-  const reserva = dados.bens.find(b => b.tipo === 'reserva'), partes = naReserva(), inv = foraDaReserva(), bens = dados.bens.filter(b => b.tipo === 'compra');
-  const somar = l => l.reduce((s, b) => s + (b.valor || 0), 0), guardado = reserva ? reserva.valor || 0 : 0, total = guardado + somar(inv);
-  const todos = [...partes, ...inv], dif = todos.reduce((s, b) => s + mudou(b), 0), ultima = todos.map(b => b.atualizadoEm || '').sort().at(-1);
-  const fatias = [...(guardado ? [{ chave: reserva.id, nome: 'Reserva', valor: guardado, acao: () => abrirMetaDe(reserva.id) }] : []), ...inv.filter(b => b.valor > 0).map(b => ({ chave: b.id, nome: b.nome, valor: b.valor, acao: () => abrirBem(b.id) }))].sort((a, b) => b.valor - a.valor);
+  const { reserva, todos, guardado, livre, total, dif, ultima } = investido(), partes = naReserva(), lugares = livres();
   $('investir-body').innerHTML = `<div class="capa">
-    ${heroi(guardado ? 'Reserva e investimentos' : 'Investimentos', brl0(total), Math.abs(dif) >= 1 ? `${dif > 0 ? '+' : '-'}${brl0(Math.abs(dif))} desde a última vez` : ultima ? 'valores de ' + dm(ultima) : 'informe os valores uma vez por mês')}
-    ${fatias.length > 1 ? '<div class="dentro"><div id="rosca-inv"></div></div>' : ''}</div>
+    ${heroi('Total investido', brl0(total), Math.abs(dif) >= 1 ? `${dif > 0 ? '+' : '-'}${brl0(Math.abs(dif))} desde a última vez` : ultima ? 'valores de ' + dm(ultima) : 'informe os valores uma vez por mês')}
+    <div class="botoes dentro"><button class="chip" onclick="abrirValores()"${todos.length ? '' : ' disabled'}>Atualizar valores</button><button class="chip" onclick="abrirBem(null,'investimento')">Adicionar</button></div></div>
+    ${reserva ? `<div class="fila">${cartaoMeta(reserva)}${cartaoLivre(livre, total, lugares)}</div>` : ''}
     <div>
-      ${reserva ? bloco(esc(reserva.nome), partes.map(b => linhaDoInvestimento(b, total)).join('') || linha({ cara: aparenciaDoBem(reserva), nome: 'Guardado', sub: reserva.pct === null ? '' : reserva.pct + '% do alvo', valor: brl0(guardado), acao: `abrirMetaDe(${reserva.id})` }), aoLado(brl0(guardado))) : ''}
-      <section class="bloco cartao">${reserva ? `<h2 class="bloco-t">Investimentos${aoLado(brl0(somar(inv)))}</h2>` : ''}${inv.map(b => linhaDoInvestimento(b, total)).join('') || '<p class="vazio">Nenhum investimento cadastrado ainda.</p>'}
-      <div class="botoes"><button class="f-btn sec-b" onclick="abrirBem(null,'investimento')">Adicionar</button><button class="f-btn" onclick="abrirValores()"${todos.length ? '' : ' disabled'}>Atualizar</button></div>
+      ${partes.length ? bloco('Reserva', partes.map(b => linhaDoInvestimento(b, total)).join(''), aoLado(brl0(guardado))) : ''}
+      <section class="bloco cartao" id="grupo-livre"><h2 class="bloco-t">Livre${aoLado(brl0(livre))}</h2>${lugares.map(b => linhaDoInvestimento(b, total)).join('') || '<p class="vazio">Nada fora da reserva ainda.</p>'}
       ${todos.some(b => b.valor === null || b.dias > 45) ? '<p class="texto-c">Há valor antigo aqui. Atualizar uma vez por mês já basta.</p>' : ''}</section>
-      ${bens.length ? bloco('Bens', bens.map(b => linha({ cara: aparenciaDoBem(b), extra: b.pct === null ? '' : anel(b.pct), nome: esc(b.nome), sub: b.pct === null ? '' : b.pct + '% pago', valor: brl0(b.valor || 0), acao: `abrirMetaDe(${b.id})` })).join('')
-        + `<p class="texto-c">Somando tudo, vocês têm ${brl0(total + bens.reduce((s, b) => s + (b.valor || 0) + foraDaqui(b), 0))} de patrimônio.</p>`) : ''}
     </div>`;
-  if (fatias.length > 1) porRosca('rosca-inv', emFatias(fatias, 'Outros'), 'Reserva e investimentos, um por um');
+  pintarAneis();
+}
+function cartaoLivre(livre, total, lugares) {
+  return `<button class="meta" onclick="$('grupo-livre').scrollIntoView({ behavior: 'smooth' })">
+    <span class="meta-n">Livre</span><span class="meta-e">${lugares.length ? `Em ${plural(lugares.length, 'lugar', 'lugares')}` : 'Nada fora da reserva'}</span>
+    ${figura({ nome: 'Investimentos' })}
+    <span class="meta-v">${brl0(livre)}</span><span class="meta-p">${total ? Math.round(livre / total * 100) + '% do total' : ''}</span>
+  </button>`;
 }
 
 
@@ -1006,7 +1004,7 @@ function abrirBem(id, tipo) {
     ${campo('b-nome', 'Nome', `maxlength="40" value="${esc(b.nome)}" placeholder="${b.tipo === 'investimento' ? 'ex: Tesouro Selic' : 'ex: Viagem de férias'}"`)}
     ${b.dividida ? '' : campo('b-valor', nomeValor, `inputmode="decimal" placeholder="R$ 0" value="${paraCampo(parcelado ? b.entrada : b.valor)}"`)}
     ${b.tipo === 'investimento' ? campo('b-rende', 'Quanto rende (opcional)', `maxlength="40" value="${esc(b.rende || '')}" placeholder="ex: 120% do CDI"`) : ''}
-    ${b.tipo === 'investimento' && dados.bens.some(x => x.tipo === 'reserva') ? seg('b-reserva', 'Faz parte da reserva?', [['nao', 'Não'], ['sim', 'Sim']], b.naReserva ? 'sim' : 'nao') : ''}
+    ${b.tipo === 'investimento' && dados.bens.some(x => x.tipo === 'reserva') ? seg('b-reserva', 'Grupo', [['livre', 'Livre'], ['reserva', 'Reserva']], b.naReserva ? 'reserva' : 'livre') : ''}
     ${b.dividida ? '<p class="nota">O valor é a soma dos lugares onde ela está. Mude cada um na tela da reserva.</p>' : ''}
     ${b.tipo === 'investimento' ? '' : campo('b-alvo', b.tipo === 'reserva' ? 'Alvo da reserva' : b.proximos ? 'Total até as chaves' : 'Valor total', `inputmode="decimal" placeholder="${parcelado ? 'calculado pelas parcelas' : 'R$ 0'}" value="${parcelado ? '' : paraCampo(b.alvo)}"`)}
     ${parcelado ? '<p class="nota">As parcelas pagas são contadas sozinhas, pelo que está em Fixos e renda.</p>' : ''}
@@ -1017,14 +1015,14 @@ function abrirBem(id, tipo) {
 function salvarBem(id, tipo) {
   const corpo = { tipo, nome: $('b-nome').value.trim(), valor: $('b-valor') ? lerValor($('b-valor').value) : dados.bens.find(b => b.id === id).valor, alvo: $('b-alvo') ? lerValor($('b-alvo').value) : null };
   if ($('b-rende')) corpo.rende = $('b-rende').value;
-  if ($('b-reserva')) corpo.naReserva = $('b-reserva').dataset.valor === 'sim';
+  if ($('b-reserva')) corpo.naReserva = $('b-reserva').dataset.valor === 'reserva';
   if (!corpo.nome) return erroFolha('Faltou o nome.');
   gravar(() => api('/bens' + (id ? '/' + id : ''), id ? 'PATCH' : 'POST', corpo), 'Atualizado');
 }
 // Todos os investimentos em uma folha só; grava apenas os que mudaram.
 function abrirValores(soReserva) {
-  const inv = [...naReserva(), ...(soReserva ? [] : foraDaReserva())];
-  abrirFolha(soReserva ? 'Reserva' : inv.some(b => b.naReserva) ? 'Reserva e investimentos' : 'Investimentos', 'Quanto tem em cada um?', inv.map(b => campo('iv-' + b.id, esc(b.nome), `inputmode="decimal" placeholder="R$ 0" value="${paraCampo(b.valor)}"`)).join('') + '<button class="f-btn" onclick="salvarValores()">Salvar</button>');
+  const inv = [...naReserva(), ...(soReserva ? [] : livres())];
+  abrirFolha(soReserva ? 'Reserva' : 'Investimentos', 'Quanto tem em cada um?', inv.map(b => campo('iv-' + b.id, esc(b.nome), `inputmode="decimal" placeholder="R$ 0" value="${paraCampo(b.valor)}"`)).join('') + '<button class="f-btn" onclick="salvarValores()">Salvar</button>');
 }
 function salvarValores() {
   const mudados = dados.bens.filter(b => b.tipo === 'investimento' && $('iv-' + b.id)).map(b => ({ b, valor: lerValor($('iv-' + b.id).value) })).filter(({ b, valor }) => valor !== null && valor !== b.valor);

@@ -86,6 +86,7 @@ button.heroi-l { display: inline-flex; align-items: center; gap: 6px; } .heroi-l
 .cartao { margin: var(--borda) var(--borda) 0; padding: 8px var(--dentro); background: var(--fundo); border-radius: 24px; }
 .bloco.cartao { padding-top: 20px; } .cartao > .f-btn:last-child, .cartao > .botoes:last-child, .cartao > .nota:last-child, .cartao > .texto-c:last-child, .cartao > .f-msg:last-child { margin-bottom: 12px; }
 .bloco.livre { margin: 30px 0 32px; } .livre > .bloco-t { padding: 0 var(--lado); margin-bottom: 12px; } .livre .opcao { margin: 0 var(--borda); }
+#grupo-livre { scroll-margin-top: 72px; }
 .dentro, .corpo { padding: 0 var(--lado); } .fora { margin: 0 var(--borda); } .vazio.fora { margin: 20px var(--lado) 0; } .fora > .f-btn.sec-b { background: var(--fundo); margin-top: var(--borda); }
 .bloco-t { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; margin-bottom: 8px; }
 .bloco-t .ic { width: 15px; height: 15px; }
