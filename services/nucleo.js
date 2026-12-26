@@ -210,7 +210,7 @@ async function transacoesDoMes(mes) {
 /** Um mês inteiro para a cópia na planilha: receita, meta, linhas (sem VR) e compras no VR. */
 async function mesDoBanco(mes) {
   const [dados, ajustes] = await Promise.all([carregar(mes), lerConfig('ajustes', {})]);
-  return { mes, receita: dados.receita(mes), meta: dados.meta(mes, ajustes.meta || 0), linhas: dados.transacoes(mes), vr: dados.vr.filter(c => c.mes === mes) };
+  return { mes, receita: dados.receita(mes), rendas: dados.rendas(mes), meta: dados.meta(mes, ajustes.meta || 0), linhas: dados.transacoes(mes), vr: dados.vr.filter(c => c.mes === mes) };
 }
 
 // ─── Plano do mês ─────────────────────────────────────────
@@ -334,9 +334,10 @@ const TIPOS = ['fixos', 'assinaturas', 'provisionados', 'parcelado', 'renda'];
 
 /**
  * Cria ou muda um fixo. Mudar "daqui para frente" encerra o antigo no mês passado e abre
- * outro, para os meses já fechados não mudarem. escopo "mes" vale só para o mês atual.
+ * outro, para os meses já fechados não mudarem. escopo "mes" vale só para um mês: o atual ou o
+ * que vier em "mes", inclusive um já fechado (corrigir a receita de um mês passado, por exemplo).
  */
-async function salvarRecorrente({ id, tipo, descricao, valor, categoria, fim, escopo, parcelas, parcelaAtual }) {
+async function salvarRecorrente({ id, tipo, descricao, valor, categoria, fim, escopo, mes: mesPedido, parcelas, parcelaAtual }) {
   const mes = mesAtual(), v = Number(valor);
   if (!Number.isFinite(v) || v < 0) return { ok: false, erro: 'Valor inválido.' };
   const nome = String(descricao || '').replace(/\s+/g, ' ').trim().slice(0, 60);
@@ -349,7 +350,9 @@ async function salvarRecorrente({ id, tipo, descricao, valor, categoria, fim, es
     const [r] = await q('SELECT * FROM recorrentes WHERE id = $1', [id]);
     if (!r) return { ok: false, erro: 'Item não encontrado.' };
     if (escopo === 'mes') {
-      await q('INSERT INTO recorrentes_mes (recorrente_id, mes, valor_c) VALUES ($1, $2, $3) ON CONFLICT (recorrente_id, mes) DO UPDATE SET valor_c = $3', [id, mes, cent(v)]);
+      const alvo = mesPedido || mes;
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(alvo) || !valeNoMes(r, alvo)) return { ok: false, erro: 'Esse item não vale nesse mês.' };
+      await q('INSERT INTO recorrentes_mes (recorrente_id, mes, valor_c) VALUES ($1, $2, $3) ON CONFLICT (recorrente_id, mes) DO UPDATE SET valor_c = $3', [id, alvo, cent(v)]);
       return { ok: true };
     }
     // Parcelado: o fim vem do número de parcelas, não do formulário.

@@ -437,7 +437,7 @@ if (inbox.noBanco) {
       if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(req.params.mes)) return res.status(400).json({ error: 'Mês inválido.' });
       const m = await inbox.mesDoBanco(req.params.mes);
       const linhas = aplicarProvisoes(m.linhas).linhas.filter(t => t.valor !== 0);
-      res.json({ mes: m.mes, receita: m.receita, meta: m.meta, transacoes: linhas, vr: m.vr, total: totalDe(m.linhas) });
+      res.json({ mes: m.mes, receita: m.receita, rendas: m.rendas.map(r => ({ id: r.recorrenteId, nome: r.descricao, valor: r.valor })), meta: m.meta, transacoes: linhas, vr: m.vr, total: totalDe(m.linhas) });
     } catch (err) {
       console.error('/api/meses error:', err.message);
       res.status(500).json({ error: 'Não consegui ler esse mês.' });

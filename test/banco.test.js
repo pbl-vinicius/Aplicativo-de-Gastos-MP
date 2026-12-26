@@ -247,6 +247,19 @@ test('mudar um fixo daqui para frente não mexe nos meses fechados', async () =>
   perto(await total('2027-01'), janeiro);
 });
 
+test('a receita de um mês fechado pode ser corrigida sem mexer nos outros', async () => {
+  const antes = await pedir('GET', '/meses/2026-12'), novembro = (await pedir('GET', '/meses/2026-11')).receita;
+  const [renda] = antes.rendas;
+  await pedir('PATCH', `/recorrentes/${renda.id}`, { valor: 8500, escopo: 'mes', mes: '2026-12' });
+  const depois = await pedir('GET', '/meses/2026-12');
+  assert.strictEqual(depois.receita, 8500);
+  perto(depois.total, antes.total);
+  assert.strictEqual((await pedir('GET', '/meses/2026-11')).receita, novembro);
+  assert.ok(!(await pedir('GET', '/recorrentes')).itens.some(r => r.id === renda.id));
+  assert.strictEqual((await pedir('PATCH', `/recorrentes/${renda.id}`, { valor: 1, escopo: 'mes', mes: '2027-02' })).status, 400);
+  await pedir('PATCH', `/recorrentes/${renda.id}`, { valor: renda.valor, escopo: 'mes', mes: '2026-12' });
+});
+
 test('renomear o parcelado mantém o carro ligado às parcelas', async () => {
   const r = (await pedir('GET', '/recorrentes')).itens.find(x => x.descricao === 'Carro');
   await pedir('PATCH', `/recorrentes/${r.id}`, { descricao: 'Carro novo', valor: 1100, categoria: 'Outros', escopo: 'sempre' });
