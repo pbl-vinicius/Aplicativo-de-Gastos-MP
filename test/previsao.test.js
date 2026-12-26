@@ -47,26 +47,20 @@ test('compra grande não vira ritmo diário', () => {
   assert.strictEqual(com.gastoProjetado, 500 + 2000 + 18 * 50);
 });
 
-test('saldo por dia desce com as compras e termina no saldo de hoje', () => {
-  const linhas = [fixo(3000), compra('2027-01-25', 100), compra('2027-01-27', 50), compra('2027-02-05', 70, 'Lazer', { descricao: 'Curso 2/3' })];
-  const s = P.saldoPorDia({ mes: '2027-02', hoje: '2027-01-28', transacoes: linhas, receita: 6000, meta: 1000 });
-  assert.strictEqual(s.inicial, 1930);
-  assert.deepStrictEqual(s.dias, [1830, 1830, 1780, 1780]);
-  assert.strictEqual(s.dias[3], 6000 - 1000 - P.totalDe(linhas));
-});
-
-test('a média dos meses anteriores desce do mesmo ponto, sem festa e sem o que está provisionado', () => {
+test('a mesma época compara o acumulado do dia a dia, sem festa, parcela nem conta fixa', () => {
   const comFesta = mesIgual('2027-01', 20);
   comFesta.transacoes.push(compra(limitesDoMes('2027-01').inicio, 900, 'Viagens', { evento: 'Viagem' }));
-  // Janeiro pesa o dobro de dezembro: 2/3 de 20 mais 1/3 de 50 dá 30 por dia.
-  const base = { mes: '2027-02', inicial: 1000, anteriores: [mesIgual('2026-12', 50), comFesta] };
-  const m = P.saldoDaMedia({ ...base, transacoes: [] });
-  assert.deepStrictEqual(m.meses, ['2026-12', '2027-01']);
-  assert.strictEqual(m.dias.length, 28);
-  assert.deepStrictEqual([m.dias[0], m.dias[9], m.dias[27]], [970, 700, 160]);
-  const p = P.saldoDaMedia({ ...base, transacoes: [fixo(100, 'Comida fora', 'provisionados')] });
-  assert.deepStrictEqual([p.dias[0], p.dias[9]], [1000, 800], 'os primeiros 100 já estavam separados');
-  assert.strictEqual(P.saldoDaMedia({ mes: '2027-02', inicial: 1000, transacoes: [] }), null);
+  const linhas = [fixo(3000), compra('2027-01-25', 100), compra('2027-01-27', 50), compra('2027-01-26', 70, 'Lazer', { descricao: 'Curso 2/3' }), compra('2027-01-26', 400, 'Lazer', { evento: 'Festa' }), compra('2027-02-05', 30)];
+  const e = P.mesmaEpoca({ mes: '2027-02', hoje: '2027-01-28', transacoes: linhas, anteriores: [mesIgual('2026-12', 50), comFesta] });
+  assert.deepStrictEqual(e.atual, [100, 100, 150, 150]);
+  assert.strictEqual(e.fora, 400);
+  assert.deepStrictEqual(e.meses.map(m => [m.mes, m.dias.length, m.dias[3]]), [['2026-12', 28, 200], ['2027-01', 28, 80]]);
+  assert.deepStrictEqual([e.media[0], e.media[3], e.media[27]], [35, 140, 980]);
+});
+
+test('sem mês anterior com compras, a mesma época não inventa média', () => {
+  const e = P.mesmaEpoca({ mes: '2027-02', hoje: '2027-01-25', transacoes: [], anteriores: [] });
+  assert.deepStrictEqual(e, { atual: [0], media: null, meses: [], fora: 0 });
 });
 
 test('o limite da semana não encolhe a cada compra', () => {

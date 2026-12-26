@@ -72,24 +72,23 @@ function mesesDeReferencia(anteriores) {
 }
 
 /**
- * Quanto restaria no fim de cada dia do ciclo se as compras seguissem a média dos meses
- * anteriores, saindo do mesmo valor livre deste mês. Viagem e festa ficam fora, porque não se
- * repetem, e o que já está provisionado cobre a compra da mesma categoria.
+ * Quanto já se gastou no dia a dia até hoje e quanto se tinha gastado na mesma altura dos últimos
+ * meses. Contas fixas, parcelas, viagem e festa ficam fora dos dois lados, para a conta ser justa.
+ * Cada lista tem o acumulado no fim de cada dia do ciclo; "media" é a média simples dos meses.
  */
-function saldoDaMedia({ mes, transacoes, anteriores = [], inicial }) {
-  const referencias = mesesDeReferencia(anteriores);
-  if (!referencias.length) return null;
-  const { inicio, fim } = limitesDoMes(mes);
-  const provisao = {}, gasto = {}, dias = [];
-  transacoes.filter(t => t.secao === 'provisionados').forEach(t => { const c = categoriaDe(t); provisao[c] = (provisao[c] || 0) + t.valor; });
-  for (let i = 0, total = diasEntre(inicio, fim) + 1; i < total; i += 1) {
-    referencias.forEach(m => m.compras.filter(t => !t.evento && t.data === somarDias(m.inicio, i)).forEach(t => {
-      const c = categoriaDe(t);
-      gasto[c] = (gasto[c] || 0) + t.valor * m.peso;
-    }));
-    dias.push(arred(inicial - soma(Object.entries(gasto), ([c, v]) => Math.max(0, v - (provisao[c] || 0)))));
-  }
-  return { meses: referencias.map(m => m.mes), dias };
+function mesmaEpoca({ mes, hoje, transacoes, anteriores = [] }) {
+  const { inicio, fim } = limitesDoMes(mes), total = diasEntre(inicio, fim) + 1;
+  const acumular = (compras, desde, dias) => Array.from({ length: dias }, (_, i) => {
+    const ate = somarDias(desde, i);
+    return arred(soma(compras.filter(t => !t.evento && t.data <= ate), t => t.valor));
+  });
+  const compras = transacoes.filter(t => doDiaADia(t) && t.data <= hoje);
+  const meses = mesesDeReferencia(anteriores).map(m => ({ mes: m.mes, dias: acumular(m.compras, m.inicio, total) }));
+  return {
+    atual: acumular(compras, inicio, Math.max(1, Math.min(total, diasEntre(inicio, hoje) + 1))),
+    media: meses.length ? meses[0].dias.map((_, i) => arred(soma(meses, m => m.dias[i]) / meses.length)) : null,
+    meses, fora: arred(soma(compras.filter(t => t.evento), t => t.valor)),
+  };
 }
 
 /**
@@ -177,15 +176,6 @@ function limiteDaSemana({ mes, hoje, transacoes, receita, meta, planejado = 0 })
     semanas.push({ de: d, ate: f, atual: i === indice, gasto: arred(soma(transacoes.filter(t => doDiaADia(t) && t.data >= d && t.data <= f), t => t.valor)) });
   }
   return { de, ate, dias, faltam, limite: arred(limite), gasto: arred(gasto), resta: arred(limite - gasto), porDia: arred(Math.max(0, limite - gasto) / faltam), saldos, semanas };
-}
-
-// Quanto dava para gastar antes da primeira compra do ciclo e no fim de cada dia, até hoje.
-function saldoPorDia({ mes, hoje, transacoes, receita, meta, planejado = 0 }) {
-  const { inicio, fim } = limitesDoMes(mes);
-  const livre = ate => arred(receita - meta - planejado - totalDe(transacoes.filter(t => !doDiaADia(t) || t.data <= ate || t.data > hoje)));
-  const dias = [];
-  for (let d = inicio; d <= hoje && d <= fim; d = somarDias(d, 1)) dias.push(livre(d));
-  return { inicial: livre(''), dias };
 }
 
 // ─── VR e VA ──────────────────────────────────────────────
@@ -446,5 +436,5 @@ function notarMes({ mesAnterior, total, gasto, antes, grupos, maior }) {
 
 module.exports = {
   PARCELA, arred, soma, fmt0, doDiaADia, categoriaDe, nomeDoMes,
-  aplicarProvisoes, totalDe, preverMes, limiteDaSemana, saldoPorDia, saldoDaMedia, creditoDoMes, folegoDoVR, acharSaidas, aprender, ateAqui, notarMes,
+  aplicarProvisoes, totalDe, preverMes, limiteDaSemana, mesmaEpoca, creditoDoMes, folegoDoVR, acharSaidas, aprender, ateAqui, notarMes,
 };

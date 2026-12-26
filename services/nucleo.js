@@ -244,10 +244,9 @@ async function getContextoCompleto() {
 
   const ateAqui = P.ateAqui({ mes, hoje, transacoes: brutas, anterior: fechados[fechados.length - 1] });
 
-  const saldos = P.saldoPorDia({ mes, hoje, transacoes: brutas, receita, meta: metaEconomia, planejado });
-  const media = P.saldoDaMedia({ mes, transacoes: brutas, anteriores: fechados.slice(-3), inicial: saldos.inicial });
+  const epoca = P.mesmaEpoca({ mes, hoje, transacoes: brutas, anteriores: fechados.slice(-3) });
   // Com a média desenhada na linha do mês, comparar o total só com o mês passado diria outra coisa.
-  const achados = [...P.notarMes(ateAqui).filter(a => !media || a.id !== 'ritmo-do-mes'), ...P.aprender(fechados.slice(-5))]
+  const achados = [...P.notarMes(ateAqui).filter(a => !epoca.media || a.id !== 'ritmo-do-mes'), ...P.aprender(fechados.slice(-5))]
     .map(a => ({ ...a, chave: a.categoria ? `${a.id}:${a.categoria}` : a.id }));
 
   const historico = {}, categoriasHistorico = {};
@@ -271,7 +270,7 @@ async function getContextoCompleto() {
     categorias: porCategoria(linhas), categoriasHistorico, historico,
     transacoes: linhas.filter(t => t.valor !== 0),
     previsao, semana, vr, saidas,
-    saldos: { ...saldos, media },
+    epoca,
     plano: acompanharPlano(plano, brutas, hoje, fim, previsao), planejadas: compras,
     ateAqui, aprendizados: notas.desligado ? [] : achados.filter(a => !notas.ocultas.includes(a.chave)).slice(0, 5), notas, bens,
     comprasVR: dados.vr.filter(c => c.mes === mes),

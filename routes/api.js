@@ -96,7 +96,7 @@ router.get('/dashboard', async (req, res) => {
       cicloFim: new Date(cicloAtual().fim).toISOString().slice(0, 10),
       categoriasHistorico: ctx.categoriasHistorico,
       // Só com o banco: previsão, semana, VR, plano e patrimônio.
-      ...(ctx.noBanco ? Object.fromEntries(['noBanco', 'mes', 'rendas', 'metaPara', 'planejado', 'planejadas', 'previsao', 'semana', 'saldos', 'vr', 'comprasVR',
+      ...(ctx.noBanco ? Object.fromEntries(['noBanco', 'mes', 'rendas', 'metaPara', 'planejado', 'planejadas', 'previsao', 'semana', 'epoca', 'vr', 'comprasVR',
         'saidas', 'plano', 'ateAqui', 'aprendizados', 'notas', 'bens'].map(k => [k === 'mes' ? 'mesChave' : k, ctx[k]])) : {}),
     });
   } catch (err) {

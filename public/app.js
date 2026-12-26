@@ -270,10 +270,11 @@ function renderHome() {
   const d = dados, s = d.semana, hoje = hojeISO(), passados = doMes.lista.filter(t => t.quando && t.quando <= hoje), vem = doMes.lista.filter(t => t.quando > hoje);
   $('home-body').innerHTML = `<div class="capa">
     <header class="heroi"><h1 id="curva-t"></h1><div class="heroi-v" id="curva-val"></div><button class="heroi-l" id="curva-lbl" onclick="openSub('plano','Plano do mês')"></button></header>
+    <div class="compara" id="compara"></div>
     <div class="curva" id="curva"></div>
-    <div class="eixo"><span>${dm(d.cicloInicio)}</span><span class="${foraDaRota() ? 'ruim' : ''}">${dm(d.cicloFim)}: ${d.previsao.sobraProjetada >= 0 ? 'devem sobrar' : 'devem faltar'} ${brl0(Math.abs(d.previsao.sobraProjetada))}</span></div>
-    ${d.saldos.media ? '<p class="media" id="media"></p>' : ''}
+    <div class="eixo"><span>${dm(d.cicloInicio)}</span><span>${dm(d.cicloFim)}</span></div>
     ${avisoDoMes()}</div>
+    ${mesmaEpoca()}
     <section class="cartao">
       ${linha({ cara: 'calendar-blank', nome: 'Esta semana', sub: s.resta >= 0 ? 'para gastar até ' + dm(s.ate) : 'passou ' + brl0(-s.resta), valor: brl0(Math.max(0, s.resta)), acao: "abrirParte('extrato')" })}
       ${linhaDoVale()}
@@ -306,18 +307,28 @@ const ocultarNotas = () => mudarNotas({ desligado: true }, 'Seção oculta. Ela 
 const mudou = b => b.historico.length < 2 ? 0 : b.historico.at(-1).valor - b.historico.at(-2).valor;
 
 // ── Linha do mês ─────────────────────────────────────────────
-// O que dá para gastar, já sem o que é para guardar, dia a dia até hoje; depois, a previsão até o fim.
+// O que já se gastou no dia a dia, somado até hoje, em cima da média dos últimos meses na mesma altura.
 const COMECO = 6.1, CHEGADA = 93.9; // % da largura: o primeiro e o último dia ficam alinhados com o texto
 function calcular(d) {
-  const real = d.saldos.dias, total = d.previsao.totalDias, hoje = real.length - 1, fim = d.previsao.sobraProjetada - Math.max(0, d.metaEconomia), restam = total - 1 - hoje;
-  const media = d.saldos.media && d.saldos.media.dias, desce = media ? media[hoje] - media[total - 1] : 0;
-  // O que falta do mês segue o desenho da média, mais íngreme nos dias em que sempre sai mais.
-  const parte = i => desce > 0 ? (media[hoje] - media[i]) / desce : (i - hoje) / restam;
-  const c = { inicio: Date.parse(d.cicloInicio + 'T00:00:00Z'), total, hoje, real, media, dia: i => i <= hoje ? real[i] : real[hoje] + (fim - real[hoje]) * parte(i) };
-  const todos = [...real, ...(media || []), d.saldos.inicial, fim], max = Math.max(...todos), min = Math.min(...todos);
-  c.x = i => total === 1 ? 50 : COMECO + i / (total - 1) * (CHEGADA - COMECO);
-  c.y = v => 4 + (max - v) / ((max - min) || 1) * 90;
-  return c;
+  const { atual: real, media } = d.epoca, total = d.previsao.totalDias, hoje = real.length - 1, max = Math.max(1, ...real, ...(media || []));
+  return {
+    inicio: Date.parse(d.cicloInicio + 'T00:00:00Z'), total, hoje, real, media,
+    x: i => total === 1 ? 50 : COMECO + i / (total - 1) * (CHEGADA - COMECO), y: v => 96 - v / max * 90,
+  };
+}
+// Melhor, pior ou igual: menos de 5% ou de R$ 20 de diferença conta como igual.
+function comparar(gasto, media) {
+  const dif = gasto - media;
+  return Math.abs(dif) < Math.max(20, media * 0.05) ? 'Igual aos outros meses' : dif < 0 ? `Melhor: ${brl0(-dif)} a menos que a média` : `Pior: ${brl0(dif)} a mais que a média`;
+}
+// Quanto se tinha gastado neste mesmo dia do ciclo em cada um dos últimos meses.
+function mesmaEpoca() {
+  const { atual, meses, fora } = dados.epoca, dia = atual.length;
+  if (!meses.length) return '';
+  const nome = m => maiuscula(nomeMes(m + '-01').slice(0, 3)), lista = [...meses.map(m => ({ nome: nome(m.mes), valor: m.dias[dia - 1] })), { nome: nome(dados.mesChave), valor: atual.at(-1), agora: true }], max = Math.max(1, ...lista.map(m => m.valor));
+  return bloco('Nesta mesma época', `<p class="epoca-s">Gasto ${dia === 1 ? 'no primeiro dia' : `nos primeiros ${dia} dias`} de cada fatura</p>
+    <div class="epoca">${lista.map((m, i) => `<div class="${m.agora ? 'agora' : ''}"><b>${brl0(m.valor)}</b><i style="--p:${(Math.max(0, m.valor) / max).toFixed(3)};animation-delay:${i * 40}ms"></i><span>${m.nome}</span></div>`).join('')}</div>
+    <p class="nota">Só compras do dia a dia. Contas fixas, parcelas, viagem e festa ficam fora${fora >= 1 ? `, e neste mês foram ${brl0(fora)} em viagem e festa` : ''}.</p>`);
 }
 // Linha suave que passa por todos os pontos sem inventar picos.
 function suave(p) {
@@ -331,18 +342,15 @@ function suave(p) {
 }
 let curvaVista = '';
 function desenharCurva() {
-  const c = calc, reais = c.real.map((v, i) => [c.x(i), c.y(v)]), fim = c.total - 1, ruim = foraDaRota() ? ' ruim' : '';
-  reais.unshift([0, reais[0][1]]); // a linha entra pela borda da tela
-  const futuro = Array.from({ length: c.total - c.hoje }, (_, k) => [c.x(c.hoje + k), c.y(c.dia(c.hoje + k))]);
-  const media = c.media && [[0, c.y(dados.saldos.inicial)], ...c.media.map((v, i) => [c.x(i), c.y(v)]), [100, c.y(c.media.at(-1))]];
+  const c = calc, reais = [[0, c.y(0)], ...c.real.map((v, i) => [c.x(i), c.y(v)])]; // a linha entra pela borda da tela
+  const media = c.media && [[0, c.y(0)], ...c.media.map((v, i) => [c.x(i), c.y(v)]), [100, c.y(c.media.at(-1))]];
   $('curva').innerHTML = `
-    <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Quanto dá para gastar, dia a dia, com a previsão até o fim do mês${media ? ' e a média dos meses anteriores' : ''}">
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Quanto já foi gasto no mês, dia a dia${media ? ', e a média dos meses anteriores' : ''}">
       ${media ? `<path class="media-f" d="${suave(media)}V100H0Z"/><path class="media-l" d="${suave(media)}"/>` : ''}
       <line class="mira" id="mira" y1="0" y2="100"/>
-      ${c.hoje < fim ? `<path class="prev${ruim}" d="${suave(futuro)}"/>` : ''}
       <path class="real" d="${suave(reais)}"/>
     </svg>
-    ${c.hoje < fim ? `<i class="chegada${ruim}" style="left:${c.x(fim)}%;top:${c.y(c.dia(fim))}%"></i>` : ''}<i class="ponto" id="ponto"></i>`;
+    ${media ? '<i class="ponto-m" id="ponto-m"></i>' : ''}<i class="ponto" id="ponto"></i>`;
   lerCurva(null);
   // A linha se desenha na primeira vez do dia; depois só atualiza.
   const chave = dados.mesChave + c.hoje;
@@ -351,9 +359,7 @@ function desenharCurva() {
 }
 // O ponto anda pela linha e ela aparece atrás dele.
 function riscar() {
-  const real = $('curva').querySelector('.real'), prev = $('curva').querySelector('.prev'), fim = $('curva').querySelector('.chegada'), ponto = $('ponto'), c = calc;
-  const comeco = performance.now(), dura = 700 + 700 * c.hoje / c.total;
-  [prev, fim].forEach(e => { if (e) e.style.opacity = 0; });
+  const real = $('curva').querySelector('.real'), ponto = $('ponto'), c = calc, comeco = performance.now(), dura = 700 + 700 * c.hoje / c.total;
   (function quadro(agora) {
     if (!ponto.isConnected) return;
     const t = Math.min(1, Math.max(0, (agora - comeco) / dura)), k = 1 - Math.pow(1 - t, 3), i = k * c.hoje, de = Math.floor(i), ate = Math.min(c.hoje, de + 1), v = c.real[de] + (c.real[ate] - c.real[de]) * (i - de);
@@ -361,23 +367,22 @@ function riscar() {
     real.style.clipPath = `polygon(-5% -20%, ${corte}% -20%, ${corte}% 120%, -5% 120%)`;
     if (!$('curva').classList.contains('lendo')) { ponto.style.left = c.x(i) + '%'; ponto.style.top = c.y(v) + '%'; }
     if (t < 1) return requestAnimationFrame(quadro);
-    real.style.clipPath = ''; [prev, fim].forEach(e => { if (e) e.style.opacity = ''; });
+    real.style.clipPath = '';
   })(comeco);
 }
-// Sem toque mostra hoje; com o dedo na linha, o número vira o daquele dia.
+// Sem toque compara até hoje; com o dedo na linha, compara até aquele dia.
 function lerCurva(i) {
-  const c = calc, d = dados, lendo = i !== null, dia = lendo ? i : c.hoje, v = c.dia(dia);
-  const quando = dm(new Date(c.inicio + dia * DIA).toISOString()), h = contaDeHoje();
-  $('curva-t').textContent = !lendo ? h.titulo : i === c.hoje ? 'Restam hoje' : i < c.hoje ? 'Restavam em ' + quando : 'Devem restar em ' + quando;
-  $('curva-val').textContent = lendo ? brl0(v) : brl0(h.valor);
-  const ate = `para gastar até ${Number(d.cicloFim.slice(8, 10))} de ${nomeMes(d.cicloFim)}`;
-  $('curva-lbl').innerHTML = lendo ? ate : (d.saldoRestante >= 0 ? `${brl0(d.saldoRestante)} ${ate}` : `o mês já passou ${brl0(-d.saldoRestante)} do limite`) + SETA;
-  if (c.media) {
-    const dif = c.real[c.hoje] - c.media[c.hoje], nomes = d.saldos.media.meses.map(m => nomeMes(m + '-01').slice(0, 3)), quais = nomes.length > 1 ? nomes.slice(0, -1).join(', ') + ' e ' + nomes.at(-1) : nomes[0];
-    const festa = d.ateAqui.grupos.filter(g => g.evento).reduce((t, g) => t + g.gasto, 0);
-    $('media').innerHTML = `<span><i></i>Média de ${quais}</span><span>${lendo ? 'restariam ' + brl0(c.media[i]) : Math.abs(dif) < 20 ? 'gastou igual' : `gastou ${brl0(Math.abs(dif))} a ${dif > 0 ? 'menos' : 'mais'}`}</span>${!lendo && dif < 0 && festa >= 100 ? `<small>Viagem e festa são ${brl0(Math.min(festa, -dif))} disso</small>` : ''}`;
-  }
-  $('ponto').style.left = c.x(dia) + '%'; $('ponto').style.top = c.y(v) + '%';
+  const c = calc, d = dados, lendo = i !== null, dia = lendo ? i : c.hoje, passou = dia <= c.hoje, h = contaDeHoje();
+  const quando = dm(new Date(c.inicio + dia * DIA).toISOString()), ate = `para gastar até ${Number(d.cicloFim.slice(8, 10))} de ${nomeMes(d.cicloFim)}`;
+  $('curva-t').textContent = h.titulo; $('curva-val').textContent = brl0(h.valor);
+  $('curva-lbl').innerHTML = (d.saldoRestante >= 0 ? `${brl0(d.saldoRestante)} ${ate}` : `o mês já passou ${brl0(-d.saldoRestante)} do limite`) + SETA;
+  const nomes = d.epoca.meses.map(m => nomeMes(m.mes + '-01').slice(0, 3)), quais = nomes.length > 1 ? nomes.slice(0, -1).join(', ') + ' e ' + nomes.at(-1) : nomes[0];
+  $('compara').innerHTML = `<h2>${!c.media ? 'Gasto no mês' : passou ? comparar(c.real[dia], c.media[dia]) : `Média até ${quando}`}</h2>
+    <p>${passou ? `<span><i></i>Este mês, até ${lendo && dia !== c.hoje ? quando : 'hoje'}</span><b>${brl0(c.real[dia])}</b>` : '<span><i></i>Este mês</span><b>ainda não chegou</b>'}</p>
+    ${c.media ? `<p><span><i class="m"></i>Média de ${quais}</span><b>${brl0(c.media[dia])}</b></p>` : ''}`;
+  const ponto = $('ponto'), medio = $('ponto-m'), meu = Math.min(dia, c.hoje);
+  ponto.style.left = c.x(meu) + '%'; ponto.style.top = c.y(c.real[meu]) + '%';
+  if (medio) { medio.style.left = c.x(dia) + '%'; medio.style.top = c.y(c.media[dia]) + '%'; }
   $('curva').classList.toggle('lendo', lendo);
   $('mira').setAttribute('x1', c.x(dia)); $('mira').setAttribute('x2', c.x(dia));
 }
