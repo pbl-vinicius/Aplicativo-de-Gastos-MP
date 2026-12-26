@@ -33,10 +33,11 @@
 
 /* Investimentos: pipa balançando no vento, rabiola atrasada */
 @keyframes il-pipa{0%,100%{transform:rotate(-2.4deg) translateY(.6%)}50%{transform:rotate(2.6deg) translateY(-1.2%)}}
-@keyframes il-rabiola{0%,100%{transform:rotate(7deg)}50%{transform:rotate(-8deg)}}
+@keyframes il-rabiola{0%,100%{transform:rotate(6deg)}50%{transform:rotate(-6deg)}}
 @keyframes il-sombra-pipa{0%,100%{transform:translateX(-2.5%) scale(1)}50%{transform:translateX(2.5%) scale(.9)}}
 .il-invest .grupo{transform-origin:48.7% 80%;animation:il-pipa 4s ease-in-out infinite}
-.il-invest .rabiola{transform-origin:36.4% 54%;animation:il-rabiola 4s ease-in-out infinite -.9s}
+.il-invest .corpo{z-index:1}
+.il-invest .rabiola{z-index:0;transform-origin:37.4% 53.3%;animation:il-rabiola 4s ease-in-out infinite -.9s}
 .il-invest .sombra{transform-origin:50% 91%;animation:il-sombra-pipa 4s ease-in-out infinite}
 
 @media (prefers-reduced-motion:reduce){.il *{animation:none!important}}

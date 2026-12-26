@@ -109,7 +109,7 @@ async function patrimonio(mes = mesAtual()) {
       id: b.id, tipo: b.tipo, nome: b.nome, valor: real(b.valor_c), alvo: real(b.alvo_c), atualizadoEm: b.atualizado_em,
       historico: historico.filter(h => h.bem_id === b.id).map(h => ({ data: h.data, valor: real(h.valor_c) })),
     };
-    if (b.tipo === 'investimento') { item.rende = b.rende; item.naReserva = Boolean(reserva && b.na_reserva); }
+    if (b.tipo === 'investimento') { item.rende = b.rende; item.onde = b.onde; item.naReserva = Boolean(reserva && b.na_reserva); }
     if (b === reserva && naReserva.length) item.dividida = true;
     // Compra parcelada: a entrada está em "valor" e as parcelas pagas vêm dos fixos.
     const partes = b.parcela_de ? recorrentes.filter(r => r.descricao === b.parcela_de && r.parcelas).sort((x, y) => x.inicio.localeCompare(y.inicio)) : [];
@@ -183,12 +183,12 @@ async function guardarPara({ id, para, valor, onde }) {
   return { ok: true };
 }
 
-/** "rende" e "naReserva" valem só para investimento; o que não vier no pedido fica como está. */
-async function salvarBem({ id, tipo, nome, valor, alvo, rende, naReserva }) {
+/** "rende", "onde" e "naReserva" valem só para investimento; o que não vier no pedido fica como está. */
+async function salvarBem({ id, tipo, nome, valor, alvo, rende, onde, naReserva }) {
   const v = valor === '' || valor == null ? null : Number(valor);
   const a = alvo === '' || alvo == null ? null : Number(alvo);
   if ((v !== null && !(v >= 0)) || (a !== null && !(a >= 0))) return { ok: false, erro: 'Valor inválido.' };
-  const limpo = String(nome || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  const enxuto = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 40), limpo = enxuto(nome);
   const hoje = hojeISO();
   let bem;
   if (id) {
@@ -202,8 +202,8 @@ async function salvarBem({ id, tipo, nome, valor, alvo, rende, naReserva }) {
     if (!bem) return { ok: false, erro: 'Já existe um item com esse nome.' };
   }
   if (bem.tipo === 'investimento') {
-    await q('UPDATE bens SET rende = COALESCE($2, rende), na_reserva = COALESCE($3, na_reserva) WHERE id = $1',
-      [bem.id, rende === undefined ? null : String(rende || '').replace(/\s+/g, ' ').trim().slice(0, 40), typeof naReserva === 'boolean' ? naReserva : null]);
+    await q('UPDATE bens SET rende = COALESCE($2, rende), na_reserva = COALESCE($3, na_reserva), onde = COALESCE($4, onde) WHERE id = $1',
+      [bem.id, rende === undefined ? null : enxuto(rende), typeof naReserva === 'boolean' ? naReserva : null, onde === undefined ? null : enxuto(onde)]);
   }
   if (v !== null) await q('INSERT INTO bens_historico (bem_id, data, valor_c) VALUES ($1, $2, $3) ON CONFLICT (bem_id, data) DO UPDATE SET valor_c = $3', [bem.id, hoje, cent(v)]);
   return { ok: true };
