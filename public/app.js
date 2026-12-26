@@ -234,7 +234,11 @@ function porDia(itens) {
 function contaDeHoje() {
   const s = dados.semana, n = s.saldos.length;
   const saiu = (n > 1 ? s.saldos[n - 2] : s.limite) - s.saldos[n - 1];
-  return { saiu, livre: (s.resta + saiu) / s.faltam - saiu };
+  const livre = Math.max(0, (s.resta + saiu) / s.faltam - saiu), resta = s.resta > 0;
+  // Um zero sozinho não ajuda: gasto o de hoje, o número passa a ser o de amanhã.
+  if (resta && livre >= 1) return { titulo: 'Pode gastar hoje', valor: livre };
+  if (resta && s.faltam > 1) return { titulo: 'Hoje já deu. Amanhã pode gastar', valor: s.resta / (s.faltam - 1) };
+  return { titulo: dados.saldoRestante <= 0 ? 'O deste mês já foi gasto' : resta ? 'O de hoje já foi gasto' : 'O desta semana já foi gasto', valor: 0 };
 }
 const foraDaRota = () => !dados.plano && dados.saidas.opcoes.length > 0;
 // Só aparece quando há o que decidir: o mês saiu da rota ou um plano está valendo.
@@ -337,8 +341,8 @@ function riscar() {
 function lerCurva(i) {
   const c = calc, d = dados, lendo = i !== null, dia = lendo ? i : c.hoje, v = c.dia(dia);
   const quando = dm(new Date(c.inicio + dia * DIA).toISOString()), h = contaDeHoje();
-  $('curva-t').textContent = !lendo ? 'Pode gastar hoje' : i === c.hoje ? 'Restam hoje' : i < c.hoje ? 'Restavam em ' + quando : 'Devem restar em ' + quando;
-  $('curva-val').textContent = lendo ? brl0(v) : brl0(d.semana.resta > 0 ? Math.max(0, h.livre) : 0);
+  $('curva-t').textContent = !lendo ? h.titulo : i === c.hoje ? 'Restam hoje' : i < c.hoje ? 'Restavam em ' + quando : 'Devem restar em ' + quando;
+  $('curva-val').textContent = lendo ? brl0(v) : brl0(h.valor);
   const ate = `para gastar até ${Number(d.cicloFim.slice(8, 10))} de ${nomeMes(d.cicloFim)}`;
   $('curva-lbl').innerHTML = lendo ? ate : (d.saldoRestante >= 0 ? `${brl0(d.saldoRestante)} ${ate}` : `o mês já passou ${brl0(-d.saldoRestante)} do limite`) + SETA;
   $('ponto').style.left = c.x(dia) + '%'; $('ponto').style.top = c.y(v) + '%';
