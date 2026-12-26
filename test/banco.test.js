@@ -287,6 +287,41 @@ test('a receita de um mês fechado pode ser corrigida sem mexer nos outros', asy
   await pedir('PATCH', `/recorrentes/${renda.id}`, { valor: renda.valor, escopo: 'mes', mes: '2026-12' });
 });
 
+test('assinatura cobrada aparece no dia dela sem mexer no gasto do dia a dia', async () => {
+  const antes = await painel(), dia = Number(antes.cicloInicio.slice(8)), categoria = 'Lazer';
+  await pedir('POST', '/recorrentes', { tipo: 'assinaturas', descricao: 'Revista', valor: 50, categoria, dia });
+  const depois = await painel(), linha = depois.transacoes.find(t => t.nome === 'Revista');
+  assert.deepStrictEqual([linha.cobrado, linha.data], [antes.cicloInicio, '']);
+  perto(depois.totalGasto, antes.totalGasto + 50);
+  perto(depois.semana.gasto, antes.semana.gasto);
+
+  const achar = async () => (await pedir('GET', '/recorrentes')).itens.find(r => r.descricao === 'Revista');
+  assert.strictEqual((await pedir('PATCH', `/recorrentes/${(await achar()).id}`, { descricao: 'Revista', valor: 50, categoria, dia: 32 })).status, 400);
+  await pedir('POST', `/recorrentes/${(await achar()).id}/cancelar`, { cancelar: true });
+  assert.strictEqual((await achar()).cancelar, true);
+
+  // A mesma cobrança lançada como compra vira aviso.
+  const { linha: compra } = await pedir('POST', '/gastos', { valor: 50, descricao: 'Revista Brasil', categoria: '', quem: 'Ana' });
+  assert.ok((await pedir('GET', '/avisos')).avisos.some(a => a.tipo === 'assinatura-contada' && a.titulo === 'Revista Brasil'));
+  await pedir('DELETE', `/gastos/${compra}`);
+
+  // Já foi cobrada neste mês, então só sai da conta no próximo.
+  assert.strictEqual((await pedir('DELETE', `/recorrentes/${(await achar()).id}`)).ultimoMes, antes.mesChave);
+  perto((await painel()).totalGasto, antes.totalGasto + 50);
+  assert.deepStrictEqual([(await achar()).fim, (await achar()).cancelar], [antes.mesChave, false]);
+  await db.q("DELETE FROM recorrentes WHERE descricao = 'Revista'");
+});
+
+test('provisionado vale só no mês escolhido', async () => {
+  const antes = await painel(), mes = antes.mesChave, seguinte = '2027-04';
+  await pedir('POST', '/recorrentes', { tipo: 'provisionados', descricao: 'Presente', valor: 200, categoria: 'Outros', inicio: mes, fim: mes });
+  await pedir('POST', '/recorrentes', { tipo: 'provisionados', descricao: 'Revisão', valor: 900, categoria: 'Outros', inicio: seguinte, fim: seguinte });
+  perto((await painel()).saldoRestante, antes.saldoRestante - 200);
+  const r = (await pedir('GET', '/recorrentes')).itens.filter(x => ['Presente', 'Revisão'].includes(x.descricao)).map(x => [x.descricao, x.inicio, x.fim, x.futuro]);
+  assert.deepStrictEqual(r.sort(), [['Presente', mes, mes, false], ['Revisão', seguinte, seguinte, true]]);
+  await db.q("DELETE FROM recorrentes WHERE descricao IN ('Presente', 'Revisão')");
+});
+
 test('renomear o parcelado mantém o carro ligado às parcelas', async () => {
   const r = (await pedir('GET', '/recorrentes')).itens.find(x => x.descricao === 'Carro');
   await pedir('PATCH', `/recorrentes/${r.id}`, { descricao: 'Carro novo', valor: 1100, categoria: 'Outros', escopo: 'sempre' });

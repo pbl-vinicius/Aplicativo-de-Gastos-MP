@@ -123,6 +123,21 @@ function acharAvisos(atual = [], anterior = [], { mes = '', mesAnterior = '', an
     });
   });
 
+  // 6. Compra que parece a cobrança de uma assinatura, que já está na conta do mês.
+  const assinaturas = itens.filter(t => t.secao === 'assinaturas');
+  itens.filter(t => t.secao === 'lancado' && t.n === null).forEach(t => {
+    const palavras = t.base.split(' ').filter(p => p.length > 3);
+    const par = assinaturas.find(a => a.cent === t.cent && (normalizar(t.categoria) === 'assinaturas' || palavras.some(p => a.base.includes(p))));
+    if (!par) return;
+    avisos.push({
+      id: `${mes}|s|${t.base}|${t.cent}|${t.dia}`,
+      tipo: 'assinatura-contada',
+      titulo: String(t.descricao).trim(),
+      detalhe: `Parece a assinatura ${String(par.descricao).trim()}, que já está na conta do mês`,
+      valor: Number(t.valor),
+    });
+  });
+
   return avisos.sort((a, b) => b.valor - a.valor);
 }
 

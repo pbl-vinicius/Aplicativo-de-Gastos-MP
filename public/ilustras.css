@@ -1,0 +1,42 @@
+/* Ilustrações das metas: pilhas de camadas do mesmo tamanho, animadas só com transform e opacity.
+   --k é o tamanho em relação à altura da moldura; --x e --y são o centro do desenho dentro do arquivo. */
+.il { position: absolute; left: 50%; top: 50%; height: calc(var(--k) * 100%); aspect-ratio: 1; transform: translate(calc(var(--x) * -1%), calc(var(--y) * -1%)); pointer-events: none; }
+.il img, .il .grupo, .il .camada { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.il-reserva { --k: 1.69; --x: 50; --y: 52.3; }
+.il-casa { --k: 1.29; --x: 50; --y: 53.9; }
+.il-carro { --k: 1.72; --x: 50; --y: 50.4; }
+.il-invest { --k: 1.2; --x: 46.6; --y: 51.1; }
+
+/* Reserva: travesseiro flutuando, respirando */
+@keyframes il-flutua{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-2.6%) rotate(-1.2deg)}}
+@keyframes il-respira{0%,100%{transform:scale(1,1)}50%{transform:scale(1.018,.972)}}
+@keyframes il-sombra{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.86);opacity:.82}}
+@keyframes il-brilho{0%,58%,100%{transform:scale(0) rotate(-40deg);opacity:0}66%{transform:scale(1.15) rotate(0);opacity:1}74%{transform:scale(.9) rotate(8deg);opacity:1}86%{transform:scale(1) rotate(0);opacity:1}94%{transform:scale(0) rotate(40deg);opacity:0}}
+.il-reserva .grupo{animation:il-flutua 4s ease-in-out infinite}
+.il-reserva .corpo{transform-origin:45% 55%;animation:il-respira 4s ease-in-out infinite -1s}
+.il-reserva .sombra{transform-origin:48% 79%;animation:il-sombra 4s ease-in-out infinite}
+.il-reserva .brilho{transform-origin:74% 27%;animation:il-brilho 4s ease-in-out infinite}
+
+/* Casa: o prédio cresce e balança, a janela acende */
+@keyframes il-cresce{0%,100%{transform:rotate(-.9deg) scale(1,1)}50%{transform:rotate(1deg) scale(1,1.045)}}
+@keyframes il-janela{0%,8%{opacity:0}10%{opacity:1}12%{opacity:0}16%,88%{opacity:1}92%,100%{opacity:0}}
+@keyframes il-flutua-leve{0%,100%{transform:translateY(0)}50%{transform:translateY(-1.6%)}}
+.il-casa .grupo{animation:il-flutua-leve 4s ease-in-out infinite}
+.il-casa .predio{transform-origin:50.6% 49.5%;animation:il-cresce 4s ease-in-out infinite}
+.il-casa .janela{opacity:1;animation:il-janela 8s linear infinite}
+.il-casa .sombra{transform-origin:50% 90.5%;animation:il-sombra 4s ease-in-out infinite}
+
+/* Carro: a capa respira e o carro dá uma tremida, querendo sair */
+@keyframes il-motor{0%,54%,100%{transform:rotate(0) scale(1,1)}27%{transform:rotate(0) scale(1.006,1.022)}
+  60%{transform:rotate(-1.1deg) scale(1,1.01)}66%{transform:rotate(1deg) scale(1,1.01)}72%{transform:rotate(-.8deg)}78%{transform:rotate(.6deg)}84%{transform:rotate(-.3deg)}90%{transform:rotate(0)}}
+.il-carro .corpo{transform-origin:50% 71%;animation:il-motor 4s ease-in-out infinite}
+
+/* Investimentos: pipa balançando no vento, rabiola atrasada */
+@keyframes il-pipa{0%,100%{transform:rotate(-2.4deg) translateY(.6%)}50%{transform:rotate(2.6deg) translateY(-1.2%)}}
+@keyframes il-rabiola{0%,100%{transform:rotate(7deg)}50%{transform:rotate(-8deg)}}
+@keyframes il-sombra-pipa{0%,100%{transform:translateX(-2.5%) scale(1)}50%{transform:translateX(2.5%) scale(.9)}}
+.il-invest .grupo{transform-origin:48.7% 80%;animation:il-pipa 4s ease-in-out infinite}
+.il-invest .rabiola{transform-origin:36.4% 54%;animation:il-rabiola 4s ease-in-out infinite -.9s}
+.il-invest .sombra{transform-origin:50% 91%;animation:il-sombra-pipa 4s ease-in-out infinite}
+
+@media (prefers-reduced-motion:reduce){.il *{animation:none!important}}

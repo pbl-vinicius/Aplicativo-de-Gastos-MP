@@ -447,6 +447,7 @@ if (inbox.noBanco) {
   router.get('/recorrentes', mudar(async () => ({ mes: mesAtual(), itens: await inbox.listarRecorrentes() })));
   router.post('/recorrentes', mudar(b => inbox.salvarRecorrente({ ...b, id: undefined })));
   router.patch('/recorrentes/:id', mudar((b, id) => inbox.salvarRecorrente({ ...b, id })));
+  router.post('/recorrentes/:id/cancelar', mudar((b, id) => inbox.marcarCancelar(id, b.cancelar)));
   router.delete('/recorrentes/:id', mudar((b, id) => inbox.encerrarRecorrente(id)));
 
   router.post('/vr/saldo', mudar(b => inbox.informarSaldoVR(b.valor)));
@@ -476,6 +477,10 @@ router.post('/cache/clear', (req, res) => {
 
 // ─── GET /api/health ──────────────────────────────────────
 // Verifica se o servidor está no ar
+// Muda a cada publicação; o app compara para saber se precisa recarregar.
+const VERSAO = process.env.RAILWAY_GIT_COMMIT_SHA || String(Date.now());
+router.get('/versao', (req, res) => { res.json({ versao: VERSAO }); });
+
 router.get('/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });

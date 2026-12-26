@@ -5,7 +5,7 @@
  */
 
 const { q, lerConfig, gravarConfig, cent, real } = require('./db');
-const { hojeISO, mesAtual, somarMeses, distanciaMeses, limitesDoMes, nomeCurto, diasEntre } = require('./ciclo');
+const { hojeISO, mesAtual, somarMeses, distanciaMeses, limitesDoMes, diaNoCiclo, nomeCurto, diasEntre } = require('./ciclo');
 const P = require('./previsao');
 
 const HISTORICO = 12;
@@ -23,6 +23,8 @@ function linhasRecorrentes(recorrentes, ajustes, mes) {
       recorrenteId: r.id, data: '', secao: r.tipo, tipo: r.tipo === 'fixos' ? 'Despesas fixas' : 'Despesas Extras',
       nome: r.descricao, descricao: n ? `${r.descricao} ${n}/${r.parcelas}` : r.descricao,
       valor: real(ajuste === undefined ? r.valor_c : ajuste), categoria: r.categoria, ajustado: ajuste !== undefined,
+      // Dia em que a cobrança cai. Fica fora de "data", que é só das compras: isto já está na conta do mês.
+      cobrado: r.dia ? diaNoCiclo(r.dia, mes) : null,
     };
   });
 }
@@ -382,6 +384,7 @@ async function listarRecorrentes(mes = mesAtual()) {
     id: r.id, tipo: r.tipo, descricao: r.descricao, valor: real(r.valor_c), categoria: r.categoria, inicio: r.inicio, fim: r.fim,
     parcela: r.inicio <= mes ? parcelaNoMes(r, mes) : null, parcelas: r.parcelas,
     valorNoMes: ajuste.has(r.id) ? real(ajuste.get(r.id)) : null, futuro: r.inicio > mes,
+    dia: r.dia, cobrado: r.dia ? diaNoCiclo(r.dia, r.inicio > mes ? r.inicio : mes) : null, cancelar: r.cancelar,
   }));
 }
 
@@ -392,18 +395,22 @@ const TIPOS = ['fixos', 'assinaturas', 'provisionados', 'parcelado', 'renda'];
  * outro, para os meses já fechados não mudarem. escopo "mes" vale só para um mês: o atual ou o
  * que vier em "mes", inclusive um já fechado (corrigir a receita de um mês passado, por exemplo).
  */
-async function salvarRecorrente({ id, tipo, descricao, valor, categoria, fim, escopo, mes: mesPedido, parcelas, parcelaAtual }) {
+async function salvarRecorrente({ id, tipo, descricao, valor, categoria, inicio, fim, dia, escopo, mes: mesPedido, parcelas, parcelaAtual }) {
   const mes = mesAtual(), v = Number(valor);
   if (!Number.isFinite(v) || v < 0) return { ok: false, erro: 'Valor inválido.' };
   const nome = String(descricao || '').replace(/\s+/g, ' ').trim().slice(0, 60);
   const ultimo = fim === '' || fim == null ? null : fim;
-  if (ultimo && (!/^\d{4}-\d{2}$/.test(ultimo) || ultimo < mes)) return { ok: false, erro: 'O último mês precisa ser deste mês em diante.' };
+  const primeiro = /^\d{4}-(0[1-9]|1[0-2])$/.test(inicio || '') && inicio > mes ? inicio : mes;
+  if (ultimo && (!/^\d{4}-\d{2}$/.test(ultimo) || ultimo < primeiro)) return { ok: false, erro: 'O último mês precisa ser deste mês em diante.' };
+  const noDia = dia === '' || dia == null ? null : Number(dia);
+  if (noDia !== null && (!Number.isInteger(noDia) || noDia < 1 || noDia > 31)) return { ok: false, erro: 'O dia vai de 1 a 31.' };
   const cat = String(categoria || '').trim();
   if (cat && !(await q('SELECT 1 FROM categorias WHERE nome = $1', [cat])).length) return { ok: false, erro: 'Categoria não encontrada.' };
 
   if (id) {
     const [r] = await q('SELECT * FROM recorrentes WHERE id = $1', [id]);
     if (!r) return { ok: false, erro: 'Item não encontrado.' };
+    if (dia !== undefined) { await q('UPDATE recorrentes SET dia = $2 WHERE id = $1', [id, noDia]); r.dia = noDia; }
     if (escopo === 'mes') {
       const alvo = mesPedido || mes;
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(alvo) || !valeNoMes(r, alvo)) return { ok: false, erro: 'Esse item não vale nesse mês.' };
@@ -414,8 +421,8 @@ async function salvarRecorrente({ id, tipo, descricao, valor, categoria, fim, es
     const novoFim = r.parcelas ? r.fim : fim === undefined ? r.fim : ultimo;
     if (r.inicio < mes && cent(v) !== r.valor_c) {
       await q('UPDATE recorrentes SET fim = $2 WHERE id = $1', [id, somarMeses(mes, -1)]);
-      await q(`INSERT INTO recorrentes (tipo, descricao, valor_c, categoria, inicio, fim, parcela_inicial, parcelas) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [r.tipo, nome || r.descricao, cent(v), cat || r.categoria, mes, novoFim, parcelaNoMes(r, mes), r.parcelas]);
+      await q(`INSERT INTO recorrentes (tipo, descricao, valor_c, categoria, inicio, fim, parcela_inicial, parcelas, dia, cancelar) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [r.tipo, nome || r.descricao, cent(v), cat || r.categoria, mes, novoFim, parcelaNoMes(r, mes), r.parcelas, r.dia, r.cancelar]);
     } else {
       await q('UPDATE recorrentes SET descricao = $2, valor_c = $3, categoria = $4, fim = $5 WHERE id = $1', [id, nome || r.descricao, cent(v), cat || r.categoria, novoFim]);
       await q('DELETE FROM recorrentes_mes WHERE recorrente_id = $1 AND mes = $2', [id, mes]);
@@ -431,16 +438,27 @@ async function salvarRecorrente({ id, tipo, descricao, valor, categoria, fim, es
   const total = Number(parcelas) || null, atual = Number(parcelaAtual) || 1;
   if (tipo === 'parcelado' && (!Number.isInteger(total) || total < 1 || total > 420 || atual > total)) return { ok: false, erro: 'Confira o número de parcelas.' };
   const n = tipo === 'parcelado' ? total : null;
-  await q('INSERT INTO recorrentes (tipo, descricao, valor_c, categoria, inicio, fim, parcela_inicial, parcelas) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
-    [tipo, nome, cent(v), cat, mes, n ? somarMeses(mes, n - atual) : ultimo, n ? atual : null, n]);
+  await q('INSERT INTO recorrentes (tipo, descricao, valor_c, categoria, inicio, fim, parcela_inicial, parcelas, dia) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+    [tipo, nome, cent(v), cat, n ? mes : primeiro, n ? somarMeses(mes, n - atual) : ultimo, n ? atual : null, n, noDia]);
   return { ok: true };
 }
 
-// Encerra no mês passado: os meses fechados continuam como estavam.
+/** Marca uma assinatura que eles querem cancelar. Só um lembrete: ela segue na conta até ser encerrada. */
+async function marcarCancelar(id, cancelar) {
+  const r = await q("UPDATE recorrentes SET cancelar = $2 WHERE id = $1 AND tipo = 'assinaturas' RETURNING id", [id, Boolean(cancelar)]);
+  return r.length ? { ok: true } : { ok: false, erro: 'Item não encontrado.' };
+}
+
+// Encerra no mês passado: os meses fechados continuam como estavam. Se a cobrança deste mês já
+// caiu, ela fica na conta e o item só sai no mês que vem.
 async function encerrarRecorrente(id) {
   const mes = mesAtual();
   const [r] = await q('SELECT * FROM recorrentes WHERE id = $1', [id]);
   if (!r) return { ok: false, erro: 'Item não encontrado.' };
+  if (r.dia && r.inicio <= mes && diaNoCiclo(r.dia, mes) <= hojeISO()) {
+    await q('UPDATE recorrentes SET fim = $2, cancelar = false WHERE id = $1', [id, mes]);
+    return { ok: true, ultimoMes: mes };
+  }
   if (r.inicio >= mes) await q('DELETE FROM recorrentes WHERE id = $1', [id]);
   else await q('UPDATE recorrentes SET fim = $2 WHERE id = $1', [id, somarMeses(mes, -1)]);
   return { ok: true };
@@ -480,5 +498,5 @@ async function estadoCarteira() {
 module.exports = {
   getContextoCompleto, transacoesDoMes, mesDoBanco, patrimonio, salvarBem, guardarPara, apagarBem,
   aplicarPlano, desfazerPlano, criarPlanejada, mudarPlanejada, informarSaldoVR, mudarVR,
-  listarRecorrentes, salvarRecorrente, encerrarRecorrente, getMetas, setMeta, deleteMeta, anotarCarteira, estadoCarteira,
+  listarRecorrentes, salvarRecorrente, encerrarRecorrente, marcarCancelar, getMetas, setMeta, deleteMeta, anotarCarteira, estadoCarteira,
 };

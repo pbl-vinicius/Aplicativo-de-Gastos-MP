@@ -31,6 +31,7 @@ let limites = {};
 let categoriasLista = [];
 let abaAtual = 'home';
 let telaAtual = null;      // tela interna aberta: { id, titulo, arg, antes }
+let atualizando = false;
 const porId = new Map();   // lançamentos já mostrados, para abrir a edição
 
 async function api(caminho, metodo = 'GET', corpo) {
@@ -116,7 +117,7 @@ function desenharTopo() {
   const sub = Boolean(telaAtual);
   $('topo-esq').innerHTML = sub ? `<button class="redondo" onclick="goBack()" aria-label="Voltar">${ic('arrow-left')}</button>`
     : `<button class="foto" onclick="openSub('mais','Mais')" aria-label="Mais: chat, simulação, categorias e ajustes"><img src="/icons/fotos.png" alt=""/></button>`;
-  $('topo-dir').innerHTML = sub ? '' : `<button class="redondo" onclick="openSub('pendencias','Para conferir')" aria-label="Para conferir">${ic('bell')}${nPend + nAvisos ? '<i></i>' : ''}</button>`;
+  $('topo-dir').innerHTML = sub ? '' : `<button class="redondo leve${atualizando ? ' gira' : ''}" id="atualizar" onclick="atualizar()" aria-label="Atualizar">${ic('arrows-clockwise')}</button><button class="redondo" onclick="openSub('pendencias','Para conferir')" aria-label="Para conferir">${ic('bell')}${nPend + nAvisos ? '<i></i>' : ''}</button>`;
 }
 
 // Desenha a tela aberta. "de novo" busca os números outra vez, sem apagar o que está na tela.
@@ -154,8 +155,8 @@ function buscarDados(deNovo) {
   if (dados && !deNovo) return Promise.resolve(dados);
   if (!carregando || deNovo) {
     const pedido = (async () => {
-      const [d, m] = await Promise.all([api('/dashboard'), api('/metas').catch(() => limites)]);
-      dados = d; limites = m;
+      const [d, m, r] = await Promise.all([api('/dashboard'), api('/metas').catch(() => limites), api('/recorrentes')]);
+      dados = d; limites = m; recorrentes = r.itens;
       calc = calcular(d);
       doMes = montarVista({ mes: d.mesChave, transacoes: d.transacoes, vr: d.comprasVR, total: d.totalGasto }, true);
       if (!vista || vista.atual) vista = doMes;
@@ -174,10 +175,11 @@ const opcoesCategoria = (atual, vazio) => `<option value="">${vazio}</option>` +
 
 // Um mês pronto para a aba Gastos.
 function montarVista({ mes, transacoes, vr, total }, atual) {
-  const tx = transacoes.filter(t => t.valor).map(t => ({ ...t, categoria: String(t.categoria || '').trim() || 'Sem categoria' }));
-  // Do mais novo para o mais antigo; depois o que ainda vai cair (parcelas) e o que é de todo mês.
-  const hoje = hojeISO(), ordem = t => (!t.data ? 2 : t.data > hoje ? 1 : 0);
-  const comVR = [...tx, ...vr].sort((a, b) => ordem(a) - ordem(b) || (ordem(a) === 1 ? a.data.localeCompare(b.data) : (b.data || '').localeCompare(a.data || '')) || (b.id || 0) - (a.id || 0));
+  // "quando" é o dia da compra ou, nos fixos e assinaturas, o dia da cobrança.
+  const pronto = t => ({ ...t, quando: t.data || t.cobrado || '' }), tx = transacoes.filter(t => t.valor).map(t => ({ ...pronto(t), categoria: String(t.categoria || '').trim() || 'Sem categoria' }));
+  // Do mais novo para o mais antigo; depois o que ainda vai cair e o que não tem dia marcado.
+  const hoje = hojeISO(), ordem = t => (!t.quando ? 2 : t.quando > hoje ? 1 : 0);
+  const comVR = [...tx, ...vr.map(pronto)].sort((a, b) => ordem(a) - ordem(b) || (ordem(a) === 1 ? a.quando.localeCompare(b.quando) : b.quando.localeCompare(a.quando)) || (b.id || 0) - (a.id || 0));
   comVR.forEach(t => { if (t.id) porId.set(t.id, t); });
   const soma = {}, eventos = {};
   tx.forEach(t => { soma[t.categoria] = (soma[t.categoria] || 0) + t.valor; if (t.evento) eventos[t.evento] = (eventos[t.evento] || 0) + t.valor; });
@@ -191,7 +193,7 @@ function montarVista({ mes, transacoes, vr, total }, atual) {
 }
 
 // ── Peças das telas ──────────────────────────────────────────
-const maiuscula = t => t.charAt(0).toUpperCase() + t.slice(1);
+const maiuscula = t => /^i[A-Z]/.test(t) ? t : t.charAt(0).toUpperCase() + t.slice(1); // iCloud e iPhone ficam como são
 const selo = (texto, tipo = '') => `<span class="selo ${tipo}">${texto}</span>`;
 // Título, o número que manda na tela e uma linha de explicação.
 const heroi = (titulo, valor, legenda = '', classe = valor.length > 9 ? 'longo' : '') => `<header class="heroi"><h1>${titulo}</h1><div class="heroi-v ${classe}">${valor}</div>${legenda ? `<p class="heroi-l">${legenda}</p>` : ''}</header>`;
@@ -205,19 +207,19 @@ const medidor = (pct, tipo = '') => `<span class="medidor" style="display:block"
 // Linha de lista: ícone, nome, detalhe e valor. Com ação vira botão.
 function linha({ cara, extra = '', nome, sub, valor = '', abaixo, acao, seta, classe = '', solto }) {
   const s = solto ? ' solto' : '';
-  const corpo = `${cara ? bola(cara, extra) : ''}<div class="meio"><div class="n${s}">${nome}</div>${sub ? `<div class="s${s}">${sub}</div>` : ''}</div>${valor === '' ? '' : `<div class="v">${valor}${abaixo ? `<small>${abaixo}</small>` : ''}</div>`}${seta ? SETA : ''}`;
+  const corpo = `${!cara ? '' : cara.startsWith('<') ? cara : bola(cara, extra)}<div class="meio"><div class="n${s}">${nome}</div>${sub ? `<div class="s${s}">${sub}</div>` : ''}</div>${valor === '' ? '' : `<div class="v">${valor}${abaixo ? `<small>${abaixo}</small>` : ''}</div>`}${seta ? SETA : ''}`;
   return acao ? `<button class="linha ${classe}" onclick="${acao}">${corpo}</button>` : `<div class="linha ${classe}">${corpo}</div>`;
 }
 const conta = (nome, valor, sub, classe = '') => linha({ nome, valor, sub, classe: 'curta ' + classe, solto: true });
 function linhaGasto(t, comDia = true) {
-  const dia = comDia && t.data ? nomeDoDia(t.data, true) : '';
+  const dia = comDia && t.quando ? nomeDoDia(t.quando, true) : '', assinatura = /^assinatura/i.test(t.categoria);
   const sub = [t.meio === 'vr' ? 'Pago com o vale' : curta(t.categoria), dia === 'hoje' ? '' : dia, t.quem === 'Mariana' ? t.quem : '', t.evento].filter(Boolean).map(esc).join(', ');
-  return linha({ cara: aparencia(t.categoria), nome: esc(maiuscula(String(t.descricao || ''))), sub, valor: brl(t.valor), acao: t.id ? `abrirEdicao(${t.id})` : `abrirRecorrente(${t.recorrenteId})` });
+  return linha({ cara: assinatura ? rosto(t.descricao) : aparencia(t.categoria), nome: esc(maiuscula(String(t.descricao || ''))), sub, valor: brl(t.valor), acao: t.id ? `abrirEdicao(${t.id})` : `abrirRecorrente(${t.recorrenteId})` });
 }
 // Compras separadas por dia.
 const SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
 function nomeDoDia(iso, curto) {
-  if (!iso) return 'Todo mês';
+  if (!iso) return 'Fixos, assinaturas e provisionados';
   if (iso > hojeISO()) return curto ? dm(iso) : 'Ainda vai cair';
   const dif = Math.round((Date.parse(hojeISO()) - Date.parse(iso)) / DIA);
   if (dif < 2) return maiuscula(['hoje', 'ontem'][dif]).replace(/^./, c => curto ? c.toLowerCase() : c);
@@ -225,7 +227,7 @@ function nomeDoDia(iso, curto) {
 }
 function porDia(itens) {
   const grupos = [];
-  itens.forEach(t => { const dia = nomeDoDia(t.data); if (!grupos.length || grupos.at(-1).dia !== dia) grupos.push({ dia, itens: [] }); grupos.at(-1).itens.push(t); });
+  itens.forEach(t => { const dia = nomeDoDia(t.quando); if (!grupos.length || grupos.at(-1).dia !== dia) grupos.push({ dia, itens: [] }); grupos.at(-1).itens.push(t); });
   return grupos.map(g => `<h3 class="dia">${g.dia}</h3>${cartao(g.itens.map(t => linhaGasto(t, g.dia === 'Ainda vai cair')).join(''))}`).join('');
 }
 
@@ -265,7 +267,7 @@ function abrirGrupo(i) {
   openSub('lista', g.evento ? g.nome : curta(g.nome), g.evento ? { evento: g.nome } : { categoria: g.nome, compras: true });
 }
 function renderHome() {
-  const d = dados, s = d.semana, hoje = hojeISO(), passados = doMes.lista.filter(t => t.data && t.data <= hoje), vem = doMes.lista.filter(t => t.data > hoje);
+  const d = dados, s = d.semana, hoje = hojeISO(), passados = doMes.lista.filter(t => t.quando && t.quando <= hoje), vem = doMes.lista.filter(t => t.quando > hoje);
   $('home-body').innerHTML = `<div class="capa">
     <header class="heroi"><h1 id="curva-t"></h1><div class="heroi-v" id="curva-val"></div><button class="heroi-l" id="curva-lbl" onclick="openSub('plano','Plano do mês')"></button></header>
     <div class="curva" id="curva"></div>
@@ -276,6 +278,7 @@ function renderHome() {
       ${linhaDoVale()}
     </section>
     ${bloco('Gastos', passados.slice(0, 5).map(t => linhaGasto(t)).join('') || '<p class="vazio">Nenhuma compra neste mês ainda. O que passar na Carteira aparece aqui.</p>', '', "abrirParte('extrato')")}
+    ${d.provisoes.itens.length ? bloco('Provisionado', d.provisoes.itens.map(it => progresso(linhaDaProvisao(it, "abrirParte('provisionados')"))).join(''), '', "abrirParte('provisionados')") : ''}
     ${d.ateAqui.grupos.length ? bloco('Onde mais saiu', d.ateAqui.grupos.slice(0, 4).map(linhaDoGrupo).join(''), '', "abrirParte('categorias')") : ''}
     ${d.aprendizados.length ? bloco('O que notei', `<div class="fila">${d.aprendizados.map(a => `<article class="dica"><h3>${esc(a.titulo)}</h3><p>${esc(a.detalhe)}</p></article>`).join('')}</div>`, '', '', 'livre') : ''}
     ${vem.length ? bloco('Ainda vai cair', vem.slice(0, 4).map(t => linhaGasto(t)).join(''), aoLado(brl0(vem.reduce((t, x) => t + x.valor, 0)))) : ''}`;
@@ -396,7 +399,7 @@ function marcarAvisoVisto(i) {
   carregarAvisos();
 }
 
-// ── Gastos: extrato, categorias e fixos do cartão ────────────
+// ── Gastos: o extrato do mês e o que já se sabe que vai sair ──
 let parteGastos = 'extrato', verTodos = false;
 const nomeDoMes = m => maiuscula(nomeMes(m)) + (m.slice(0, 4) === dados.mesChave.slice(0, 4) ? '' : ' de ' + m.slice(0, 4));
 function seletorDeMes() {
@@ -406,25 +409,41 @@ function seletorDeMes() {
 function abrirParte(parte) { parteGastos = parte; if (!vista.atual) vista = doMes; if (abaAtual === 'gastos' && !telaAtual) renderGastos(); else goMain('gastos'); }
 const abrirFixos = () => abrirParte('fixos');
 function renderGastos() {
-  const v = vista;
   verTodos = false;
-  $('gastos-body').innerHTML = `<div class="capa">
-    ${heroi(seletorDeMes(), brl0(v.total), v.atual ? 'gastos ou já comprometidos' : 'gastos no mês')}
-    <div class="botoes dentro" role="group" aria-label="O que ver">${[['extrato', 'Extrato'], ['categorias', 'Categorias'], ['fixos', 'Fixos']].map(([id, n]) => `<button data-parte="${id}" class="chip ${id === parteGastos ? 'on' : ''}" onclick="trocarParte('${id}')">${n}</button>`).join('')}</div>
+  $('gastos-body').innerHTML = `<div class="capa"><div id="parte-heroi"></div>
+    <div class="botoes dentro rola" role="group" aria-label="O que ver">${Object.entries(PARTES).map(([id, p]) => `<button data-parte="${id}" class="chip" onclick="trocarParte('${id}')">${p.nome}</button>`).join('')}</div>
     <div class="dentro" id="parte-topo"></div></div>
     <div id="parte"></div>`;
-  return PARTES[parteGastos]();
+  trocarParte(parteGastos);
 }
-const PARTES = { extrato: () => renderExtrato(), categorias: () => renderCategorias(), fixos: () => renderFixos() };
+const heroiDoMes = () => heroi(seletorDeMes(), brl0(vista.total), vista.atual ? 'gastos ou já comprometidos' : 'gastos no mês');
+// Extrato e categorias são de um mês; as outras partes olham sempre para o mês atual.
+const PARTES = {
+  extrato: { nome: 'Extrato', topo: heroiDoMes, corpo: () => renderExtrato() },
+  categorias: { nome: 'Categorias', topo: heroiDoMes, corpo: () => renderCategorias() },
+  provisionados: { nome: 'Provisionados', corpo: () => renderProvisionados(), topo: () => {
+    const p = dados.provisoes.itens, usado = p.some(i => i.abatido > 0);
+    return heroi('Provisionado em ' + nomeMes(dados.mesChave), brl0(p.reduce((s, i) => s + i.provisao, 0)), usado ? `restam ${brl0(p.reduce((s, i) => s + i.sobra, 0))} para usar` : 'já fora do que você pode gastar');
+  } },
+  assinaturas: { nome: 'Assinaturas', corpo: () => renderAssinaturas(), topo: () => {
+    const total = doTipo('assinaturas').filter(r => !r.futuro && r.fim !== dados.mesChave).reduce((s, r) => s + r.valor, 0);
+    return heroi('Assinaturas', brl0(total), `por mês, ${brl0(total * 12)} em um ano`);
+  } },
+  fixos: { nome: 'Fixos', corpo: () => renderFixos(), topo: () => heroi('Contas fixas e parcelas', brl0(somaDe([...doTipo('fixos'), ...doTipo('parcelado')])), 'em ' + nomeMes(dados.mesChave)) },
+};
 function trocarParte(id) {
   parteGastos = id;
-  document.querySelectorAll('[data-parte]').forEach(b => b.classList.toggle('on', b.dataset.parte === id));
-  return PARTES[id]();
+  document.querySelectorAll('[data-parte]').forEach(b => {
+    const on = b.dataset.parte === id, fila = b.parentElement;
+    b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+    if (on) fila.scrollTo({ left: b.offsetLeft - (fila.clientWidth - b.offsetWidth) / 2, behavior: 'smooth' });
+  });
+  $('parte-heroi').innerHTML = PARTES[id].topo();
+  PARTES[id].corpo();
 }
 async function trocarMes(mes) {
   try {
     vista = mes === dados.mesChave ? doMes : montarVista(await api('/meses/' + mes), false);
-    if (parteGastos === 'fixos' && !vista.atual) parteGastos = 'extrato';
     renderGastos();
   } catch (e) { toast(e.message); }
 }
@@ -503,7 +522,7 @@ function itensDeLimite() {
     return { nome, gasto: g, limite, previsto: g + (falta[nome] || 0), pct: limite > 0 ? Math.round(g / limite * 100) : 0 };
   }).sort((a, b) => (b.limite > 0) - (a.limite > 0) || (a.limite > 0 ? b.pct - a.pct : b.gasto - a.gasto));
 }
-// Nome, valor e barra: limites, reservas do mês e cortes do plano.
+// Nome, valor e barra: limites, provisionados e cortes do plano.
 function progresso({ cara, nome, valor, pct, ruim, esquerda, direita, acao }) {
   const corpo = `${bola(cara)}<div><div class="cima"><span>${esc(curta(nome))}</span><b>${brl0(valor)}</b></div>${pct === null ? '' : medidor(pct, ruim ? 'ruim' : '')}<div class="pontas"><span>${esquerda}</span><span>${direita}</span></div></div>`;
   return acao ? `<button class="meta-l" onclick="${acao}">${corpo}</button>` : `<div class="meta-l">${corpo}</div>`;
@@ -562,16 +581,13 @@ function renderPlano() {
     ${saidas()}
     ${bloco('A conta do mês', `
       ${conta('Receita', brl0(d.receita), d.rendas.length > 1 ? d.rendas.map(r => esc(r.nome)).join(' e ') : '')}
-      ${conta('Já gasto ou comprometido', brl0(-d.totalGasto), 'fixos, parcelas, reservas e compras')}
+      ${conta('Já gasto ou comprometido', brl0(-d.totalGasto), 'fixos, parcelas, provisionados e compras')}
       ${diaADia > 0 ? conta('Dia a dia até o fim', brl0(-diaADia), `perto de ${brl0(p.ritmoDia)} por dia`) : ''}
       ${p.grandes > 0 ? conta('Compras grandes de costume', brl0(-p.grandes), 'pela média dos últimos meses') : ''}
       ${p.planejado > 0 ? conta('Compras planejadas', brl0(-p.planejado)) : ''}
       ${p.extraVR > 0 ? conta('Comida que o vale não cobre', brl0(-p.extraVR), 'o crédito vem menor') : ''}
       ${conta(p.sobraProjetada >= 0 ? 'Sobra prevista' : 'Falta prevista', brl0(p.sobraProjetada), '', 'total')}`)}
-    ${d.provisoes.itens.length ? bloco('Reservado no mês', d.provisoes.itens.map(it => {
-      const pct = it.provisao > 0 ? it.usado / it.provisao * 100 : 0;
-      return progresso({ cara: aparencia(it.categoria), nome: it.categoria, valor: it.usado, pct, ruim: pct > 100, esquerda: 'de ' + brl0(it.provisao), direita: it.usado > it.provisao ? 'passou ' + brl0(it.usado - it.provisao) : 'restam ' + brl0(it.sobra) });
-    }).join('')) : ''}</div>`;
+    ${d.provisoes.itens.length ? bloco('Provisionado', d.provisoes.itens.map(it => progresso(linhaDaProvisao(it))).join('')) : ''}</div>`;
 }
 async function escolherPlano(opcao, botao) {
   botao.disabled = true;
@@ -586,9 +602,17 @@ async function desfazerPlano(botao) {
 
 // ── Metas: o que guardar no mês, reserva, casa e carro ───────
 // Ilustração de cada meta, em /ilustras: [/casa/i, 'casa.png']. Enquanto não houver uma, entra o anel de vidro.
-const ILUSTRAS = [[/reserva/i, 'reserva.webp'], [/casa/i, 'casa.webp']];
-const ilustraDe = b => (ILUSTRAS.find(([r]) => r.test(b.nome)) || [])[1];
-const figura = b => ilustraDe(b) ? `<img class="ilustra" src="/ilustras/${ilustraDe(b)}" alt=""/>` : `<span class="ilustra anel-c"><canvas data-anel="${b.pct || 0}"></canvas><b>${b.pct === null ? '' : b.pct + '%'}</b></span>`;
+// Cada ilustração é uma pilha de camadas, de baixo para cima; o movimento está no ilustras.css.
+const camada = (arquivo, classe = '') => `<img class="${classe}" src="/ilustras/${arquivo}.webp" alt=""/>`;
+const ILUSTRAS = [
+  [/reserva/i, 'reserva', () => `${camada('reserva-sombra', 'sombra')}<span class="grupo">${camada('reserva-corpo', 'corpo')}${camada('reserva-brilho', 'brilho')}</span>`],
+  [/casa|apart/i, 'casa', () => `${camada('casa-sombra', 'sombra')}<span class="grupo">${camada('casa-vaso', 'vaso')}<span class="camada predio">${camada('casa-predio')}${camada('casa-janela', 'janela')}</span>${camada('casa-terra', 'terra')}</span>`],
+  [/carro/i, 'carro', () => camada('carro-corpo', 'corpo')],
+  [/investimentos/i, 'invest', () => `${camada('invest-sombra', 'sombra')}<span class="grupo">${camada('invest-corpo', 'corpo')}${camada('invest-rabiola', 'rabiola')}</span>`],
+];
+const ilustraDe = b => ILUSTRAS.find(([r]) => r.test(b.nome));
+const ilustra = ([, nome, camadas]) => `<span class="ilustra"><span class="il il-${nome}">${camadas()}</span></span>`;
+const figura = b => ilustraDe(b) ? ilustra(ilustraDe(b)) : `<span class="ilustra anel-c"><canvas data-anel="${b.pct || 0}"></canvas><b>${b.pct === null ? '' : b.pct + '%'}</b></span>`;
 const proximaDe = b => (b.proximos || [])[0];
 function cartaoMeta(b) {
   const falta = (b.alvo || 0) - (b.valor || 0), completa = b.alvo && falta <= 0, prox = proximaDe(b);
@@ -601,6 +625,15 @@ function cartaoMeta(b) {
     <span class="meta-p">${pe}</span>
   </button>`;
 }
+// Os investimentos entram como uma meta sem alvo; os detalhes ficam na aba deles.
+function cartaoInvestimentos() {
+  const inv = dados.bens.filter(b => b.tipo === 'investimento' && b.valor > 0), dif = inv.reduce((s, b) => s + mudou(b), 0), ultima = inv.map(b => b.atualizadoEm || '').sort().at(-1);
+  return !inv.length ? '' : `<button class="meta" onclick="goMain('investir')">
+    <span class="meta-n">Investimentos</span><span class="meta-s">${Math.abs(dif) >= 1 ? `${dif > 0 ? '+' : '-'}${brl0(Math.abs(dif))} desde a última vez` : `Em ${plural(inv.length, 'lugar', 'lugares')}`}</span>
+    ${figura({ nome: 'Investimentos' })}
+    <span class="meta-v">${brl0(inv.reduce((s, b) => s + b.valor, 0))}</span><span class="meta-p">${ultima ? 'Valores de ' + dm(ultima) : ''}</span>
+  </button>`;
+}
 function renderMetas() {
   const d = dados, metas = d.bens.filter(b => b.tipo !== 'investimento').sort((a, b) => (b.tipo === 'reserva') - (a.tipo === 'reserva')), p = d.previsao;
   const serie = Object.keys(d.historico).map(m => ({ rotulo: m, nome: mesDoHistorico(m), valor: d.historico[m].balanco, atual: m === d.mes })).filter(m => !m.atual && d.historico[m.rotulo].receita > 0).slice(-6);
@@ -608,7 +641,7 @@ function renderMetas() {
   $('metas-body').innerHTML = `<div class="capa">
     ${heroi('Guardar em ' + nomeMes(d.mesChave), d.metaEconomia > 0 ? brl0(d.metaEconomia) : 'Sem meta', d.metaEconomia > 0 ? estado : 'diga quanto vocês querem guardar')}
     <div class="botoes dentro"><button class="chip" onclick="abrirMeta()">${d.metaEconomia > 0 ? 'Mudar' : 'Definir'}</button><button class="chip" onclick="openSub('plano','Plano do mês')">Ver plano</button></div></div>
-    <div class="fila">${metas.map(cartaoMeta).join('')}</div>
+    <div class="fila">${metas.map(cartaoMeta).join('')}${cartaoInvestimentos()}</div>
     <div><div class="fora"><button class="f-btn sec-b" onclick="abrirBem(null,'compra')">Criar outra meta</button></div>
     ${bloco('Compras planejadas', d.planejadas.length ? d.planejadas.map(c => linha({ cara: 'tote-simple', nome: esc(c.descricao), sub: c.mes === d.mesChave ? 'neste mês, já separado' : 'para ' + mesAno(c.mes), valor: brl0(c.valor), acao: `abrirPlanejada(${c.id})` })).join('')
       : '<p class="vazio">Vai comprar algo maior? Coloque aqui e o valor já sai do que dá para gastar.</p>', mais('abrirPlanejada()', 'Adicionar compra planejada'))}
@@ -736,25 +769,31 @@ async function gravar(pedido, aviso, desfazer) {
 }
 const campo = (id, rotulo, atributos) => `<label class="f-lbl" for="${id}">${rotulo}</label><input class="f-inp" id="${id}" ${atributos}/>`;
 function seg(id, rotulo, opcoes, atual) {
-  return `<label class="f-lbl">${rotulo}</label><div class="seg" id="${id}" data-valor="${esc(atual)}">${opcoes.map(([v, t]) => `<button type="button" class="${v === atual ? 'on' : ''}" onclick="escolherSeg('${id}','${v}')" data-v="${v}">${t}</button>`).join('')}</div>`;
+  return `${rotulo ? `<label class="f-lbl">${rotulo}</label>` : ''}<div class="seg" id="${id}" data-valor="${esc(atual)}">${opcoes.map(([v, t]) => `<button type="button" class="${v === atual ? 'on' : ''}" onclick="escolherSeg('${id}','${v}')" data-v="${v}">${t}</button>`).join('')}</div>`;
 }
 function escolherSeg(id, v) {
   $(id).dataset.valor = v;
   $(id).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
-  if (id === 'r-tipo') formularioDoTipo();
+  if (id === 'g-modo' || id === 'g-quando') formularioDoGasto();
 }
 const valorSeg = id => $(id).dataset.valor;
 
 // ── Lançar e editar gasto ────────────────────────────────────
 function quemSalvo() { try { return localStorage.getItem('quem') || 'Pablo'; } catch { return 'Pablo'; } }
 const sugestoesEvento = () => `<datalist id="eventos">${[...new Set(['Viagem', 'Natal', 'Aniversário', ...vista.eventos.map(e => e.nome)])].map(e => `<option value="${esc(e)}"></option>`).join('')}</datalist>`;
-async function abrirGasto() {
+async function abrirGasto(modo = 'gasto') {
   await categorias().catch(() => {});
-  abrirFolha('', 'Lançar gasto', `
+  abrirFolha('', seg('g-modo', '', [['gasto', 'Já gastei'], ['prov', 'Provisionado']], modo), `
     <input class="big-inp" id="g-valor" inputmode="decimal" placeholder="R$ 0,00" aria-label="Valor"/>
-    ${campo('g-desc', 'O que foi?', 'maxlength="60" placeholder="ex: café"')}
+    ${campo('g-desc', 'O que foi?', 'maxlength="60"')}
     <label class="f-lbl" for="g-cat">Categoria</label>
     <select class="f-sel" id="g-cat">${opcoesCategoria('', 'Escolher depois')}</select>
+    <div id="g-prov" hidden>
+      ${seg('g-quando', 'Quando', [['mes', 'Só ' + nomeMes(dados.mesChave)], ['sempre', 'Todo mês'], ['outro', 'Outro mês']], 'mes')}
+      <div id="g-outro" hidden>${campo('g-mes', 'Qual mês', `type="month" min="${dados.mesChave}" value="${somarMeses(dados.mesChave, 1)}"`)}</div>
+      <p class="nota">Já sai do que você pode gastar. Quando a compra cair nessa categoria, ela desconta daqui e não conta duas vezes.</p>
+    </div>
+    <div id="g-gasto">
     ${seg('g-quem', 'Quem gastou', [['Pablo', 'Pablo'], ['Mariana', 'Mariana']], quemSalvo())}
     ${seg('g-meio', 'Pago com', [['cartao', 'Cartão ou Pix'], ['vr', 'Vale']], 'cartao')}
     <button type="button" class="mais-op" id="g-abre" onclick="$('g-mais').hidden=false;this.hidden=true">Parcelas, data ou viagem</button>
@@ -762,13 +801,31 @@ async function abrirGasto() {
       <div class="duas"><div>${campo('g-parc', 'Parcelas', 'type="number" inputmode="numeric" min="1" max="48" value="1"')}</div><div>${campo('g-data', 'Data', `type="date" value="${hojeISO()}"`)}</div></div>
       <p class="nota">Parcelado: o valor lá em cima é o de cada parcela.</p>
       ${campo('g-evento', 'Viagem ou festa', 'maxlength="40" list="eventos" placeholder="ex: Viagem"')}${sugestoesEvento()}
-    </div>
-    <button class="f-btn" onclick="salvarGasto()">Lançar</button>`, 'g-valor');
+    </div></div>
+    <button class="f-btn" id="g-botao" onclick="salvarGasto()">Lançar</button>`, 'g-valor');
+  formularioDoGasto();
+}
+// O mesmo formulário serve para o que já saiu e para o que ainda vai sair.
+function formularioDoGasto() {
+  const prov = valorSeg('g-modo') === 'prov';
+  $('g-gasto').hidden = prov; $('g-prov').hidden = !prov;
+  $('g-outro').hidden = valorSeg('g-quando') !== 'outro';
+  $('g-desc').placeholder = prov ? 'ex: presente de aniversário' : 'ex: café';
+  document.querySelector('[for=g-desc]').textContent = prov ? 'O que vai ser?' : 'O que foi?';
+  $('g-cat').options[0].text = prov ? 'Escolher' : 'Escolher depois';
+  $('g-botao').textContent = prov ? 'Provisionar' : 'Lançar';
+}
+function salvarProvisionado(valor, descricao) {
+  const categoria = $('g-cat').value, quando = valorSeg('g-quando'), inicio = quando === 'outro' ? $('g-mes').value : dados.mesChave;
+  if (!categoria) return erroFolha('Escolha a categoria: é por ela que a compra desconta.');
+  if (!/^\d{4}-\d{2}$/.test(inicio)) return erroFolha('Faltou o mês.');
+  gravar(() => api('/recorrentes', 'POST', { tipo: 'provisionados', valor, descricao, categoria, inicio, fim: quando === 'sempre' ? '' : inicio }), `Provisionado: ${brl(valor)} para ${descricao}`);
 }
 function salvarGasto() {
   const valor = lerValor($('g-valor').value), descricao = $('g-desc').value.trim(), quem = valorSeg('g-quem');
   if (!valor) return erroFolha('Faltou o valor.');
   if (!descricao) return erroFolha('Faltou dizer o que foi.');
+  if (valorSeg('g-modo') === 'prov') return salvarProvisionado(valor, descricao);
   try { localStorage.setItem('quem', quem); } catch {}
   const corpo = { valor, descricao, categoria: $('g-cat').value, quem, meio: valorSeg('g-meio'), parcelas: Number($('g-parc').value) || 1, data: $('g-data').value, evento: $('g-evento').value };
   gravar(() => api('/gastos', 'POST', corpo), `Lançado: ${brl(valor)} em ${descricao}`);
@@ -932,65 +989,153 @@ function apagarBem(id) {
   gravar(() => api('/bens/' + id, 'DELETE'), 'Apagado');
 }
 
-// ── Fixos e renda ────────────────────────────────────────────
-const TIPOS_FIXOS = [['renda', 'Renda'], ['fixos', 'Contas fixas'], ['assinaturas', 'Assinaturas'], ['parcelado', 'Parcelados'], ['provisionados', 'Reservas do mês']];
+// ── Fixos, parcelas e renda ──────────────────────────────────
+const TIPOS_FIXOS = [['renda', 'Renda'], ['fixos', 'Contas fixas'], ['assinaturas', 'Assinaturas'], ['parcelado', 'Parcelados'], ['provisionados', 'Provisionados']];
 let recorrentes = [];
-async function buscarRecorrentes() { recorrentes = (await api('/recorrentes')).itens; return recorrentes; }
 const valorAtual = r => (r.valorNoMes === null ? r.valor : r.valorNoMes);
-async function renderFixos() {
-  await buscarRecorrentes();
-  if (parteGastos !== 'fixos' || !$('parte')) return;
-  const saem = recorrentes.filter(r => !r.futuro && r.tipo !== 'renda').reduce((s, r) => s + valorAtual(r), 0);
-  $('parte-topo').innerHTML = `<div style="margin-top:20px">${linha({ nome: 'Sai todo mês', valor: brl0(saem), classe: 'total sem-fio' })}</div>
-    <button class="f-btn sec-b" onclick="abrirRecorrente()">Adicionar</button>`;
-  $('parte').innerHTML = `
-    ${TIPOS_FIXOS.map(([tipo, titulo]) => {
-      const itens = recorrentes.filter(r => r.tipo === tipo).sort((a, b) => valorAtual(b) - valorAtual(a));
-      return !itens.length ? '' : bloco(titulo, itens.map(r => linha({
-        cara: tipo === 'renda' ? 'coins' : aparencia(r.categoria), nome: esc(maiuscula(r.descricao)), valor: brl0(valorAtual(r)), acao: `abrirRecorrente(${r.id})`,
-        sub: [r.parcelas && r.parcela ? `${r.parcela} de ${r.parcelas}` : '', r.futuro ? 'a partir de ' + mesAno(r.inicio) : r.fim ? 'até ' + mesAno(r.fim) : r.parcelas ? '' : curta(r.categoria || ''), r.valorNoMes !== null ? 'valor só deste mês' : ''].filter(Boolean).map(esc).join(', '),
-      })).join(''), aoLado(brl0(itens.filter(r => !r.futuro).reduce((s, r) => s + valorAtual(r), 0))));
-    }).join('')}`;
+const doTipo = tipo => recorrentes.filter(r => r.tipo === tipo).sort((a, b) => valorAtual(b) - valorAtual(a));
+const somaDe = itens => itens.filter(r => !r.futuro).reduce((s, r) => s + valorAtual(r), 0);
+const botaoDeCima = (texto, acao) => `<button class="f-btn sec-b" style="margin-top:20px" onclick="${acao}">${texto}</button>`;
+// Quando a cobrança cai neste mês: "cobrado hoje", "cobrado em 25 dez" ou "cai em 5 jan".
+function quandoCobra(r, letra = 'o') {
+  if (!r.cobrado || r.futuro) return '';
+  return r.cobrado > hojeISO() ? 'cai em ' + dm(r.cobrado) : `cobrad${letra} ` + (r.cobrado === hojeISO() ? 'hoje' : 'em ' + dm(r.cobrado));
 }
-async function abrirRecorrente(id) {
-  try { await Promise.all([categorias(), id && !recorrentes.length ? buscarRecorrentes() : null]); }
-  catch (e) { return toast(e.message); }
+function renderFixos() {
+  $('parte-topo').innerHTML = botaoDeCima('Adicionar', 'abrirRecorrente()');
+  $('parte').innerHTML = TIPOS_FIXOS.filter(([tipo]) => !['assinaturas', 'provisionados'].includes(tipo)).map(([tipo, titulo]) => {
+    const itens = doTipo(tipo);
+    return !itens.length ? '' : bloco(titulo, itens.map(r => linha({
+      cara: tipo === 'renda' ? 'coins' : aparencia(r.categoria), nome: esc(maiuscula(r.descricao)), valor: brl0(valorAtual(r)), acao: `abrirRecorrente(${r.id})`,
+      sub: [r.parcelas && r.parcela ? `${r.parcela} de ${r.parcelas}` : '', r.futuro ? 'a partir de ' + mesAno(r.inicio) : r.fim ? 'até ' + mesAno(r.fim) : r.parcelas ? '' : curta(r.categoria || ''), quandoCobra(r), r.valorNoMes !== null ? 'valor só deste mês' : ''].filter(Boolean).map(esc).join(', '),
+    })).join(''), aoLado(brl0(somaDe(itens))));
+  }).join('');
+}
+async function abrirRecorrente(id, comum) {
+  try { await categorias(); } catch (e) { return toast(e.message); }
   if (id) {
-    let r = recorrentes.find(x => x.id === id);
-    if (!r) { await buscarRecorrentes().catch(() => {}); r = recorrentes.find(x => x.id === id); }
+    const r = recorrentes.find(x => x.id === id);
     if (!r) return toast('Esse item já foi encerrado.');
+    if (r.tipo === 'assinaturas' && !comum) return abrirAssinatura(r);
     return abrirFolha(TIPOS_FIXOS.find(t => t[0] === r.tipo)[1], esc(r.descricao), `
       <input class="big-inp" id="r-valor" inputmode="decimal" value="R$ ${paraCampo(valorAtual(r))}" aria-label="Valor"/>
-      ${seg('r-escopo', 'O valor vale para', [['sempre', 'Daqui para frente'], ['mes', 'Só ' + nomeMes(dados.mesChave)]], 'sempre')}
+      ${r.futuro ? '' : seg('r-escopo', 'O valor vale para', [['sempre', 'Daqui para frente'], ['mes', 'Só ' + nomeMes(dados.mesChave)]], 'sempre')}
       ${campo('r-desc', 'Nome', `maxlength="60" value="${esc(r.descricao)}"`)}
       ${r.tipo === 'renda' ? '' : `<label class="f-lbl" for="r-cat">Categoria</label><select class="f-sel" id="r-cat">${opcoesCategoria(r.categoria, 'Sem categoria')}</select>`}
-      ${r.parcelas ? '' : campo('r-fim', 'Último mês (opcional)', `type="month" value="${r.fim || ''}"`)}
+      <div class="duas">${r.tipo === 'fixos' || r.tipo === 'assinaturas' ? `<div>${campoDia(r.dia)}</div>` : ''}${r.parcelas ? '' : `<div>${campo('r-fim', 'Último mês (opcional)', `type="month" value="${r.fim || ''}"`)}</div>`}</div>
       <button class="f-btn" onclick="salvarRecorrente(${id})">Salvar</button>
-      <button class="rem" onclick="gravar(() => api('/recorrentes/${id}', 'DELETE'), 'Encerrado a partir deste mês')">Encerrar a partir deste mês</button>`);
+      <button class="rem" onclick="encerrar(${id})">${r.tipo === 'provisionados' ? 'Apagar' : 'Encerrar'}</button>`);
   }
   abrirFolha('Todo mês', 'Adicionar', `
     <input class="big-inp" id="r-valor" inputmode="decimal" placeholder="R$ 0,00" aria-label="Valor"/>
     ${campo('r-desc', 'Nome', 'maxlength="60" placeholder="ex: Internet"')}
     <label class="f-lbl" for="r-tipo">Tipo</label>
-    <select class="f-sel" id="r-tipo" onchange="formularioDoTipo()">
-      <option value="fixos">Conta fixa</option><option value="assinaturas">Assinatura</option><option value="parcelado">Parcelado</option>
-      <option value="provisionados">Reserva do mês (a compra abate)</option><option value="renda">Renda</option>
-    </select>
+    <select class="f-sel" id="r-tipo" onchange="formularioDoTipo()"><option value="fixos">Conta fixa</option><option value="parcelado">Parcelado</option><option value="renda">Renda</option></select>
     <div id="r-caixa-cat"><label class="f-lbl" for="r-cat">Categoria</label><select class="f-sel" id="r-cat">${opcoesCategoria('', 'Sem categoria')}</select></div>
     <div id="r-caixa-parc" hidden><div class="duas"><div>${campo('r-atual', 'Parcela deste mês', 'type="number" inputmode="numeric" min="1" value="1"')}</div><div>${campo('r-total', 'De quantas', 'type="number" inputmode="numeric" min="1"')}</div></div></div>
-    <div id="r-caixa-fim">${campo('r-fim', 'Último mês (opcional)', 'type="month"')}</div>
+    <div id="r-caixa-fim" class="duas"><div>${campoDia()}</div><div>${campo('r-fim', 'Último mês (opcional)', 'type="month"')}</div></div>
     <button class="f-btn" onclick="salvarRecorrente()">Adicionar</button>`, 'r-valor');
+}
+const campoDia = dia => campo('r-dia', 'Dia da cobrança', `type="number" inputmode="numeric" min="1" max="31" placeholder="ex: 10" value="${dia || ''}"`);
+// Se a cobrança deste mês já caiu, ela fica na conta e o item só sai no mês que vem.
+function encerrar(id) {
+  const r = recorrentes.find(x => x.id === id), jaCobrou = r.cobrado && !r.futuro && r.cobrado <= hojeISO();
+  gravar(() => api('/recorrentes/' + id, 'DELETE'), `${maiuscula(r.descricao)} sai da conta ${jaCobrou ? 'em ' + nomeMes(somarMeses(dados.mesChave, 1)) : 'deste mês em diante'}`);
+}
+
+// ── Provisionados ────────────────────────────────────────────
+// Dinheiro que ainda vai sair. A compra da mesma categoria desconta daqui, sem contar duas vezes.
+const linhaDaProvisao = (it, acao) => {
+  const pct = it.provisao > 0 ? it.usado / it.provisao * 100 : 0;
+  return { cara: aparencia(it.categoria), nome: it.categoria, valor: it.usado, pct, ruim: pct > 100, esquerda: 'de ' + brl0(it.provisao), direita: it.usado > it.provisao ? 'passou ' + brl0(it.usado - it.provisao) : 'restam ' + brl0(it.sobra), acao };
+};
+function renderProvisionados() {
+  const itens = doTipo('provisionados'), vem = itens.filter(r => r.futuro), linhaDe = r => linha({
+    nome: esc(maiuscula(r.descricao)), valor: brl0(valorAtual(r)), acao: `abrirRecorrente(${r.id})`,
+    sub: r.futuro ? (r.fim === r.inicio ? 'só em ' : 'a partir de ') + mesAno(r.inicio) : r.fim === dados.mesChave ? 'só em ' + nomeMes(dados.mesChave) : r.fim ? 'até ' + mesAno(r.fim) : 'todo mês',
+  });
+  $('parte-topo').innerHTML = botaoDeCima('Adicionar', "abrirGasto('prov')");
+  $('parte').innerHTML = dados.provisoes.itens.map(it => {
+    const p = linhaDaProvisao(it);
+    return `<section class="cartao">${progresso(p)}<div class="dentro-de">${itens.filter(r => !r.futuro && (r.categoria || 'Sem categoria') === it.categoria).map(linhaDe).join('')}</div></section>`;
+  }).join('') + (vem.length ? bloco('Mais para frente', vem.map(linhaDe).join('')) : '')
+    || cartao('<p class="vazio">Sabe que um gasto vem aí? Coloque aqui e ele já sai do que dá para gastar.</p>');
+}
+
+// ── Assinaturas ──────────────────────────────────────────────
+// Logo do serviço; sem logo, a primeira letra do nome.
+function rosto(nome, classe = '') {
+  const s = servicoDe(nome);
+  if (s) return `<span class="bola logo ${classe}"><img src="/logos/${s.logo}.webp" alt="" loading="lazy"></span>`;
+  return /segur[oa]\b/i.test(nome) ? bola('umbrella-simple').replace('bola', 'bola ' + classe) : `<span class="bola letra ${classe}">${esc(String(nome).trim().charAt(0).toUpperCase())}</span>`;
+}
+let avulsas = { mes: '', itens: [] }; // cobranças com cara de assinatura no mês passado, fora da lista
+const mesmaCobranca = (a, b) => { const x = servicoDe(a), y = servicoDe(b); return x && y ? x.logo === y.logo : a.toLowerCase() === b.toLowerCase(); };
+function renderAssinaturas() {
+  const todas = doTipo('assinaturas').filter(r => !r.futuro), saindo = todas.filter(r => r.fim === dados.mesChave), ativas = todas.filter(r => r.fim !== dados.mesChave);
+  const marcadas = ativas.filter(r => r.cancelar), ficam = ativas.filter(r => !r.cancelar), linhaDe = r => linha({
+    cara: rosto(r.descricao), nome: esc(maiuscula(r.descricao)), valor: brl0(valorAtual(r)), acao: `abrirRecorrente(${r.id}, ${r.fim === dados.mesChave})`,
+    sub: r.fim === dados.mesChave ? 'última cobrança em ' + (r.cobrado ? dm(r.cobrado) : nomeMes(dados.mesChave)) : [brl0(r.valor * 12) + ' por ano', quandoCobra(r, 'a')].filter(Boolean).join(', '),
+  });
+  $('parte-topo').innerHTML = botaoDeCima('Adicionar', 'abrirNovaAssinatura()');
+  $('parte').innerHTML = `
+    ${marcadas.length ? bloco('Para cancelar', marcadas.map(linhaDe).join('') + `<p class="nota">Sem ${marcadas.length === 1 ? 'ela' : 'elas'}, sobram ${brl0(marcadas.reduce((s, r) => s + r.valor * 12, 0))} em um ano.</p>`, aoLado(brl0(somaDe(marcadas)) + ' por mês')) : ''}
+    ${ficam.length ? bloco('Ativas', ficam.map(linhaDe).join(''), aoLado(ficam.length)) : marcadas.length ? '' : cartao('<p class="vazio">Nenhuma assinatura na lista.</p>')}
+    <div id="avulsas"></div>
+    ${saindo.length ? bloco('Canceladas', saindo.map(linhaDe).join('')) : ''}`;
+  mostrarAvulsas();
+}
+async function mostrarAvulsas() {
+  const mes = somarMeses(dados.mesChave, -1);
+  if (avulsas.mes !== mes) {
+    const { transacoes } = await api('/meses/' + mes).catch(() => ({ transacoes: [] }));
+    const itens = [];
+    transacoes.filter(t => t.secao === 'lancado' && t.valor > 0 && /^assinatura/i.test(t.categoria || '')).sort((a, b) => b.data.localeCompare(a.data)).forEach(t => {
+      if (!itens.some(x => x.descricao.toLowerCase() === t.descricao.toLowerCase())) itens.push(t);
+    });
+    avulsas = { mes, itens };
+  }
+  if (!$('avulsas')) return;
+  // Já está na lista quando é o mesmo serviço por um valor parecido.
+  avulsas.fora = avulsas.itens.filter(t => !doTipo('assinaturas').some(r => mesmaCobranca(r.descricao, t.descricao) && Math.abs(r.valor - t.valor) <= Math.max(r.valor, t.valor) * 0.3));
+  $('avulsas').innerHTML = !avulsas.fora.length ? '' : bloco(`Também cobraram em ${nomeMes(mes)}`, avulsas.fora.map((t, i) => linha({
+    cara: rosto(t.descricao), nome: esc(maiuscula(t.descricao)), sub: dm(t.data) + ', fora da lista', valor: brl0(t.valor), acao: `abrirNovaAssinatura(${i})`,
+  })).join('') + '<p class="nota">Se for todo mês, toque para colocar na lista.</p>');
+}
+function abrirAssinatura(r) {
+  const s = servicoDe(r.descricao), porAno = `${brl0(r.valor)} por mês, ${brl0(r.valor * 12)} por ano`, nome = `<span class="marca">${rosto(r.descricao, 'g')}<span>${esc(maiuscula(r.descricao))}<small>${porAno}</small></span></span>`;
+  if (r.cancelar) return abrirFolha('', nome, `
+    <p class="nota">Cancele ${s && s.cancelar ? 'na página do serviço' : 'no site ou no app do serviço'}. O DinDin não cancela por vocês: ele só tira da conta depois que você avisar aqui.</p>
+    ${s && s.cancelar ? `<a class="f-btn" href="${s.cancelar}" target="_blank" rel="noopener">Ver como cancelar</a>` : ''}
+    <button class="f-btn${s && s.cancelar ? ' sec-b' : ''}" onclick="encerrar(${r.id})">Já cancelei</button>
+    <button class="rem" onclick="marcarCancelar(${r.id}, false)">Vou manter</button>`);
+  abrirFolha('', nome, `
+    <input class="big-inp" id="r-valor" inputmode="decimal" value="R$ ${paraCampo(valorAtual(r))}" aria-label="Valor"/>
+    ${seg('r-escopo', 'O valor vale para', [['sempre', 'Daqui para frente'], ['mes', 'Só ' + nomeMes(dados.mesChave)]], 'sempre')}
+    <div class="duas"><div>${campo('r-desc', 'Nome', `maxlength="60" value="${esc(r.descricao)}"`)}</div><div>${campoDia(r.dia)}</div></div>
+    <button class="f-btn" onclick="salvarRecorrente(${r.id})">Salvar</button>
+    <button class="f-btn sec-b" onclick="marcarCancelar(${r.id}, true)">Quero cancelar</button>`);
+}
+const marcarCancelar = (id, sim) => gravar(() => api(`/recorrentes/${id}/cancelar`, 'POST', { cancelar: sim }), sim ? 'Foi para a lista de cancelar' : 'Voltou para as ativas');
+async function abrirNovaAssinatura(i) {
+  await categorias().catch(() => {});
+  const t = i === undefined ? null : avulsas.fora[i];
+  abrirFolha('', 'Nova assinatura', `
+    <input class="big-inp" id="r-valor" inputmode="decimal" placeholder="R$ 0,00" value="${t ? 'R$ ' + paraCampo(t.valor) : ''}" aria-label="Valor por mês"/>
+    <div class="duas"><div>${campo('r-desc', 'Nome', `maxlength="60" placeholder="ex: Netflix" value="${t ? esc(maiuscula(t.descricao)) : ''}"`)}</div><div>${campoDia(t ? Number(t.data.slice(8)) : '')}</div></div>
+    <input type="hidden" id="r-tipo" value="assinaturas"><input type="hidden" id="r-cat" value="${esc(categoriasLista.find(c => /^assinatura/i.test(c)) || '')}">
+    <button class="f-btn" onclick="salvarRecorrente()">Adicionar</button>`, t ? '' : 'r-valor');
 }
 function formularioDoTipo() {
   const t = $('r-tipo').value;
-  $('r-caixa-cat').hidden = t === 'renda'; $('r-caixa-parc').hidden = t !== 'parcelado'; $('r-caixa-fim').hidden = t === 'parcelado';
+  $('r-caixa-cat').hidden = t === 'renda'; $('r-caixa-parc').hidden = t !== 'parcelado'; $('r-caixa-fim').hidden = t !== 'fixos';
 }
 function salvarRecorrente(id) {
   const valor = lerValor($('r-valor').value), descricao = $('r-desc').value.trim();
   if (valor === null) return erroFolha('Faltou o valor.');
   if (!descricao) return erroFolha('Faltou o nome.');
-  const corpo = { valor, descricao, categoria: $('r-cat') ? $('r-cat').value : '', ...($('r-fim') ? { fim: $('r-fim').value } : {}) };
-  if (id) corpo.escopo = valorSeg('r-escopo');
+  const corpo = { valor, descricao, categoria: $('r-cat') ? $('r-cat').value : '', ...($('r-fim') ? { fim: $('r-fim').value } : {}), ...($('r-dia') ? { dia: $('r-dia').value } : {}) };
+  if (id) corpo.escopo = $('r-escopo') ? valorSeg('r-escopo') : 'sempre';
   else { corpo.tipo = $('r-tipo').value; if (corpo.tipo === 'parcelado') { corpo.parcelas = $('r-total').value; corpo.parcelaAtual = $('r-atual').value; delete corpo.fim; } }
   gravar(() => api('/recorrentes' + (id ? '/' + id : ''), id ? 'PATCH' : 'POST', corpo), 'Salvo');
 }
@@ -1097,11 +1242,45 @@ async function testTelegram() {
   catch (e) { $('tg-st').textContent = e.message; }
 }
 
-// ── Início do app ────────────────────────────────────────────
-goMain('home');
-// Voltar para o app depois de um tempo busca os números de novo.
+// ── Atualizar ────────────────────────────────────────────────
+// Na tela de início do iPhone não há como recarregar a página, então o app busca os números e,
+// se foi publicada uma versão nova, recarrega na mesma aba.
+const lerVersao = () => api('/versao').then(r => r.versao).catch(() => null);
+let versao = null;
+async function buscarNovidades() {
+  const [nova] = await Promise.all([lerVersao(), desenhar(true)]);
+  if (versao && nova && nova !== versao) {
+    try { sessionStorage.setItem('aba', abaAtual); } catch {}
+    location.reload();
+    return true;
+  }
+  versao = versao || nova;
+  return false;
+}
+async function atualizar() {
+  if (atualizando) return;
+  atualizando = true;
+  desenharTopo();
+  const [recarregou] = await Promise.all([buscarNovidades(), new Promise(r => setTimeout(r, 700))]);
+  if (recarregou) return;
+  atualizando = false;
+  desenharTopo();
+  toast('Atualizado');
+}
+// Puxar a tela além do começo e soltar também atualiza.
+let puxou = 0;
+document.addEventListener('touchstart', () => { puxou = 0; }, { passive: true });
+document.addEventListener('scroll', e => { if (e.target.classList && e.target.classList.contains('panel')) puxou = Math.min(puxou, e.target.scrollTop); }, true);
+document.addEventListener('touchend', () => { if (puxou < -70 && !telaAtual) atualizar(); puxou = 0; }, { passive: true });
+// Voltar para o app depois de um tempo também.
 let saiuEm = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) saiuEm = Date.now();
-  else if (saiuEm && Date.now() - saiuEm > 60000 && !$('folha').classList.contains('open')) desenhar(true);
+  else if (saiuEm && Date.now() - saiuEm > 60000 && !$('folha').classList.contains('open')) buscarNovidades();
 });
+
+// ── Início do app ────────────────────────────────────────────
+let abaInicial = 'home';
+try { abaInicial = sessionStorage.getItem('aba') || 'home'; sessionStorage.removeItem('aba'); } catch {}
+goMain(abaInicial);
+lerVersao().then(v => { versao = v; });

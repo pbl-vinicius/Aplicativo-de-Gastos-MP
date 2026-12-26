@@ -13,6 +13,7 @@
 <meta name="color-scheme" content="light">
 <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/ilustras.css">
 </head>
 <body>
 <div class="app">
@@ -31,7 +32,8 @@
       <button class="linha" onclick="openSub('chat','Chat')"><span class="bola"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-chat-circle"/></svg></span><span class="meio"><span class="n" style="display:block">Chat</span><span class="s" style="display:block">Pergunte sobre o dinheiro de vocês</span></span><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-caret-right"/></svg></button>
       <button class="linha" onclick="openSub('simulacao','Simular compra')"><span class="bola"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-calculator"/></svg></span><span class="meio"><span class="n" style="display:block">Simular compra</span><span class="s" style="display:block">Veja se cabe antes de comprar</span></span><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-caret-right"/></svg></button>
       <button class="linha" onclick="openSub('plano','Plano do mês')"><span class="bola"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-calendar-blank"/></svg></span><span class="meio"><span class="n" style="display:block">Plano do mês</span><span class="s" style="display:block">A conta até o fim da fatura</span></span><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-caret-right"/></svg></button>
-      <button class="linha" onclick="abrirFixos()"><span class="bola"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-arrows-clockwise"/></svg></span><span class="meio"><span class="n" style="display:block">Fixos e renda</span><span class="s" style="display:block">Contas, assinaturas, parcelas e salário</span></span><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-caret-right"/></svg></button>
+      <button class="linha" onclick="abrirParte('assinaturas')"><span class="bola"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-arrows-clockwise"/></svg></span><span class="meio"><span class="n" style="display:block">Assinaturas</span><span class="s" style="display:block">O que pagam todo mês e o que cancelar</span></span><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-caret-right"/></svg></button>
+      <button class="linha" onclick="abrirParte('fixos')"><span class="bola"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-receipt"/></svg></span><span class="meio"><span class="n" style="display:block">Fixos e renda</span><span class="s" style="display:block">Contas, parcelas e salário</span></span><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-caret-right"/></svg></button>
       <button class="linha" onclick="openSub('limites','Limites')"><span class="bola"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-gauge"/></svg></span><span class="meio"><span class="n" style="display:block">Limites</span><span class="s" style="display:block">Quanto gastar em cada categoria</span></span><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-caret-right"/></svg></button>
       <button class="linha" onclick="openSub('categorias','Categorias')"><span class="bola"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-tag"/></svg></span><span class="meio"><span class="n" style="display:block">Categorias</span><span class="s" style="display:block">Ver e criar</span></span><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-caret-right"/></svg></button>
       <button class="linha" onclick="openSub('ajustes','Ajustes')"><span class="bola"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-gear-six"/></svg></span><span class="meio"><span class="n" style="display:block">Ajustes</span><span class="s" style="display:block">Vale, Carteira, Telegram e planilha</span></span><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-caret-right"/></svg></button>
@@ -111,7 +113,7 @@
       <button class="tab" data-tab="metas" onclick="goMain('metas')" aria-label="Metas"><svg class="ic vazado" aria-hidden="true"><use href="/icones.svg#i-target"/></svg><svg class="ic cheio" aria-hidden="true"><use href="/icones.svg#i-target_fill"/></svg></button>
       <button class="tab" data-tab="investir" onclick="goMain('investir')" aria-label="Investir"><svg class="ic vazado" aria-hidden="true"><use href="/icones.svg#i-chart-line-up"/></svg><svg class="ic cheio" aria-hidden="true"><use href="/icones.svg#i-chart-line-up_fill"/></svg></button>
     </div>
-    <button class="lancar" onclick="abrirGasto()" aria-label="Lançar gasto"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-plus"/></svg></button>
+    <button class="lancar" onclick="abrirGasto()" aria-label="Lançar gasto ou provisionado"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-plus"/></svg></button>
   </nav>
 
   <div class="toast" id="toast" role="status"></div>
@@ -120,6 +122,7 @@
   <div id="folha" class="sheet-bg" onclick="if(event.target===this)fecharFolha()"><div class="sheet" role="dialog" aria-modal="true" id="folha-corpo"></div></div>
 </div>
 <script src="/rosca.js"></script>
+<script src="/servicos.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

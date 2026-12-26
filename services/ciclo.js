@@ -84,8 +84,15 @@ function limitesDoMes(chave) {
   const [ano, mes] = chave.split('-').map(Number);
   return { inicio: iso(inicioDoCicloNoMes(ano, mes - 2)), fim: iso(inicioDoCicloNoMes(ano, mes - 1) - DIA_MS) };
 }
+// A data em que um dia fixo do mês (25, por exemplo) cai dentro do ciclo de um mês de fatura.
+function diaNoCiclo(dia, chave) {
+  const { inicio } = limitesDoMes(chave);
+  const no = mes => { const ultimo = Number(iso(Date.parse(somarMeses(mes, 1) + '-01T00:00:00Z') - DIA_MS).slice(8)); return `${mes}-${String(Math.min(dia, ultimo)).padStart(2, '0')}`; };
+  const cedo = no(inicio.slice(0, 7));
+  return cedo >= inicio ? cedo : no(somarMeses(inicio.slice(0, 7), 1));
+}
 const somarDias = (data, n) => iso(Date.parse(data + 'T00:00:00Z') + n * DIA_MS);
 const diasEntre = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / DIA_MS);
 const nomeCurto = chave => MESES[Number(chave.slice(5)) - 1];
 
-module.exports = { hojeISO, mesDaData, mesAtual, somarMeses, distanciaMeses, limitesDoMes, somarDias, diasEntre, nomeCurto, DIAS_ANTES_DO_VENCIMENTO, MESES, cicloAtual, getBillingMonth, getDiasDecorridos, getDiasRestantes };
+module.exports = { hojeISO, mesDaData, mesAtual, somarMeses, distanciaMeses, limitesDoMes, diaNoCiclo, somarDias, diasEntre, nomeCurto, DIAS_ANTES_DO_VENCIMENTO, MESES, cicloAtual, getBillingMonth, getDiasDecorridos, getDiasRestantes };
