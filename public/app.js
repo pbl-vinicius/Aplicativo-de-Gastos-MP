@@ -639,20 +639,22 @@ async function desfazerPlano(botao) {
 const camada = (arquivo, classe = '') => `<img class="${classe}" src="/ilustras/${arquivo}.webp" alt=""/>`;
 const ILUSTRAS = [
   [/reserva/i, 'reserva', () => `${camada('reserva-sombra', 'sombra')}<span class="grupo">${camada('reserva-corpo', 'corpo')}${camada('reserva-brilho', 'brilho')}</span>`],
-  [/casa|apart/i, 'casa', () => `${camada('casa-sombra', 'sombra')}<span class="grupo">${camada('casa-vaso', 'vaso')}<span class="camada predio">${camada('casa-predio')}${camada('casa-janela', 'janela')}</span>${camada('casa-terra', 'terra')}</span>`],
-  [/carro/i, 'carro', () => camada('carro-corpo', 'corpo')],
+  [/^(casa|apart)/i, 'casa', () => `${camada('casa-sombra', 'sombra')}<span class="grupo">${camada('casa-vaso', 'vaso')}<span class="camada predio">${camada('casa-predio')}${camada('casa-janela', 'janela')}</span>${camada('casa-terra', 'terra')}</span>`],
+  [/^carro/i, 'carro', () => camada('carro-corpo', 'corpo')],
   [/investimentos/i, 'invest', () => `${camada('invest-sombra', 'sombra')}<span class="grupo">${camada('invest-corpo', 'corpo')}${camada('invest-rabiola', 'rabiola')}</span>`],
 ];
 const ilustraDe = b => ILUSTRAS.find(([r]) => r.test(b.nome));
 const ilustra = ([, nome, camadas]) => `<span class="ilustra"><span class="il il-${nome}">${camadas()}</span></span>`;
 const figura = b => ilustraDe(b) ? ilustra(ilustraDe(b)) : `<span class="ilustra anel-c"><canvas data-anel="${b.pct || 0}"></canvas><b>${b.pct === null ? '' : b.pct + '%'}</b></span>`;
 const proximaDe = b => (b.proximos || [])[0];
+// Sem parcelas nem cronograma, a meta é juntar dinheiro, e não pagar aos poucos.
+const juntando = b => b.tipo === 'compra' && !b.parcelas && !b.proximos;
 function cartaoMeta(b) {
   const falta = (b.alvo || 0) - (b.valor || 0), completa = b.alvo && falta <= 0, prox = proximaDe(b);
   const g = b.guardado, separado = g ? (g.parcelas ? g.parcelas.valor : 0) + (g.chaves ? g.chaves.valor : 0) : 0;
   const pe = separado ? `Mais ${brl0(separado)} guardados para ela` : prox ? `Próxima parcela em ${dm(prox.data)}, ${brl0(prox.valor)}` : b.parcelas ? `${b.parcelas.pagas} de ${b.parcelas.total} parcelas pagas` : b.atualizadoEm ? 'Atualizado em ' + dm(b.atualizadoEm) : 'Nunca atualizado';
   return `<button class="meta" onclick="abrirMetaDe(${b.id})">
-    <span class="meta-n">${esc(b.nome)}</span><span class="meta-e">${completa ? 'Completa' : b.valor === null ? 'Sem valor ainda' : !b.alvo ? 'Sem alvo' : b.chaves ? b.pct + '% pago até as chaves' : (b.tipo === 'compra' ? b.pct + '% pago, faltam ' : 'Faltam ') + brl0(falta)}</span>
+    <span class="meta-n">${esc(b.nome)}</span><span class="meta-e">${completa ? 'Completa' : b.valor === null ? 'Sem valor ainda' : !b.alvo ? 'Sem alvo' : b.chaves ? b.pct + '% pago até as chaves' : (b.tipo === 'reserva' || juntando(b) ? 'Faltam ' : b.pct + '% pago, faltam ') + brl0(falta)}</span>
     ${figura(b)}
     <span class="meta-v">${brl0(b.valor || 0)}${b.alvo && !completa ? ` <span>/ ${fmt0(b.alvo)}</span>` : ''}</span>${b.pct === null || !ilustraDe(b) ? '' : medidor(b.pct, 'meta-i')}
     <span class="meta-p">${pe}</span>
@@ -999,7 +1001,7 @@ function abrirBem(id, tipo) {
   const b = id ? dados.bens.find(x => x.id === id) : { tipo, nome: '', valor: null, alvo: null };
   const parcelado = Boolean(b.parcelas);
   const rotulo = { reserva: 'Reserva', investimento: 'Investimento', compra: 'Compra ou meta' }[b.tipo];
-  const nomeValor = parcelado ? 'Entrada paga' : b.tipo === 'compra' ? 'Quanto já pagaram' : 'Quanto tem hoje';
+  const nomeValor = parcelado ? 'Entrada paga' : juntando(b) ? 'Quanto já juntaram' : b.tipo === 'compra' ? 'Quanto já pagaram' : 'Quanto tem hoje';
   abrirFolha(rotulo, id ? esc(b.nome) : 'Adicionar', `
     ${campo('b-nome', 'Nome', `maxlength="40" value="${esc(b.nome)}" placeholder="${b.tipo === 'investimento' ? 'ex: Tesouro Selic' : 'ex: Viagem de férias'}"`)}
     ${b.dividida ? '' : campo('b-valor', nomeValor, `inputmode="decimal" placeholder="R$ 0" value="${paraCampo(parcelado ? b.entrada : b.valor)}"`)}
