@@ -13,7 +13,7 @@ const mesAno = chave => nomeMes(chave) + ' de ' + chave.slice(0, 4);
 const somarMeses = (chave, n) => new Date(Date.UTC(+chave.slice(0, 4), +chave.slice(5, 7) - 1 + n, 1)).toISOString().slice(0, 7);
 const hojeISO = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const plural = (n, um, varios) => n + ' ' + (n === 1 ? um : varios);
-// "1.932,50", "1932,5" e "1.932" viram número; vazio vira null.
+// "1.234,50", "1234,5" e "1.234" viram número; vazio vira null.
 function lerValor(txt) {
   let s = String(txt == null ? '' : txt).replace(/[^\d.,]/g, '');
   if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
