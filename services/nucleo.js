@@ -5,6 +5,7 @@
  */
 
 const { q, lerConfig, gravarConfig, cent, real } = require('./db');
+const { analisar } = require('./analise');
 const { hojeISO, mesAtual, somarMeses, distanciaMeses, limitesDoMes, diaNoCiclo, nomeCurto, diasEntre } = require('./ciclo');
 const P = require('./previsao');
 
@@ -216,10 +217,10 @@ async function apagarBem(id) { await q('DELETE FROM bens WHERE id = $1', [id]); 
 async function getContextoCompleto() {
   const mes = mesAtual(), hoje = hojeISO();
   const { fim } = limitesDoMes(mes);
-  const [dados, ajustes, planejadas, leituras, plano, bens, notas] = await Promise.all([
+  const [dados, ajustes, planejadas, leituras, plano, bens, notas, daAnalise] = await Promise.all([
     carregar(mes), lerConfig('ajustes', {}),
     q("SELECT * FROM planejadas WHERE estado = 'aberta' AND mes >= $1 ORDER BY mes, id", [mes]),
-    q('SELECT * FROM vr_saldos ORDER BY data, id'), lerConfig('plano:' + mes), patrimonio(mes), lerNotas(mes),
+    q('SELECT * FROM vr_saldos ORDER BY data, id'), lerConfig('plano:' + mes), patrimonio(mes), lerNotas(mes), lerConfig('analise', {}),
   ]);
   const metaPadrao = ajustes.meta || 0;
   const brutas = dados.transacoes(mes);
@@ -273,6 +274,7 @@ async function getContextoCompleto() {
     epoca,
     plano: acompanharPlano(plano, brutas, hoje, fim, previsao), planejadas: compras,
     ateAqui, aprendizados: notas.desligado ? [] : achados.filter(a => !notas.ocultas.includes(a.chave)).slice(0, 5), notas, bens,
+    analise: analisar({ hoje, transacoes: brutas, anteriores: fechados, vr, ocultas: daAnalise.ocultas }),
     comprasVR: dados.vr.filter(c => c.mes === mes),
   };
 }
@@ -370,6 +372,19 @@ async function mudarNotas({ ocultar, mostrar, desligado }) {
   else if (typeof mostrar === 'string') n.ocultas = n.ocultas.filter(c => c !== mostrar);
   else return { ok: false, erro: 'Pedido inválido.' };
   await gravarConfig('notas', { mes, ...n });
+  return { ok: true };
+}
+
+// ─── Análise ──────────────────────────────────────────────
+
+/** { ocultar: chave } tira uma sugestão da análise, { mostrar: chave } devolve uma e { tudo: true } devolve todas. */
+async function mudarAnalise({ ocultar, mostrar, tudo }) {
+  let { ocultas = [] } = await lerConfig('analise', {});
+  if (tudo === true) ocultas = [];
+  else if (typeof ocultar === 'string' && ocultar && ocultar.length <= 120) ocultas = [...new Set([...ocultas, ocultar])].slice(-100);
+  else if (typeof mostrar === 'string') ocultas = ocultas.filter(c => c !== mostrar);
+  else return { ok: false, erro: 'Pedido inválido.' };
+  await gravarConfig('analise', { ocultas });
   return { ok: true };
 }
 
@@ -533,6 +548,6 @@ async function estadoCarteira() {
 
 module.exports = {
   getContextoCompleto, transacoesDoMes, mesDoBanco, patrimonio, salvarBem, guardarPara, apagarBem,
-  aplicarPlano, desfazerPlano, criarPlanejada, mudarPlanejada, informarSaldoVR, mudarVR, mudarNotas,
+  aplicarPlano, desfazerPlano, criarPlanejada, mudarPlanejada, informarSaldoVR, mudarVR, mudarNotas, mudarAnalise,
   listarRecorrentes, salvarRecorrente, encerrarRecorrente, marcarCancelar, getMetas, setMeta, deleteMeta, anotarCarteira, estadoCarteira,
 };

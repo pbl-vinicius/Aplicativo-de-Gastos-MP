@@ -46,3 +46,4 @@ function servicoDe(nome) {
   const n = String(nome || '').toLowerCase(), s = SERVICOS.find(([como]) => como.test(n));
   return s ? { logo: s[1], cancelar: s[2] || '' } : null;
 }
+if (typeof module !== 'undefined') module.exports = { servicoDe }; // o servidor usa a mesma lista

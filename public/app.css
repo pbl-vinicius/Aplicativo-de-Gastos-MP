@@ -137,6 +137,10 @@ button.linha:active, button.meta-l:active { opacity: 0.5; } .aviso:active, .f-bt
 .rosca-mudou { position: absolute; left: 50%; top: -14px; transform: translateX(-50%); padding: 6px 12px; border-radius: 99px; background: var(--claro); font-size: 14px; font-weight: 500; color: var(--rosa); white-space: nowrap; animation: entra 0.4s var(--mola); }
 .partes { display: flex; gap: 3px; height: 40px; margin: 28px 0 12px; } .partes i { flex: 1 0 5px; border-radius: 8px; background: var(--trilha); } .partes i:first-child { background: var(--rosa); }
 .partes.fina { height: 12px; margin: 12px 0 10px; } .partes.fina i { flex-basis: 6px; border-radius: 6px; }
+.meio-termo, .partes .meio-termo { background: #c4c4c6; }
+.analise { display: block; width: calc(100% - 2 * var(--borda)); padding-top: 18px; padding-bottom: 18px; text-align: left; } .analise > span { display: flex; } .analise .bloco-t { margin: 0; font-weight: 600; } .analise .partes { margin: 14px 0 12px; }
+span.partes { display: flex; } .da-analise .partes { margin: 22px 0 10px; }
+.analise-v { align-items: baseline; gap: 5px; margin-top: 4px; font-size: 28px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.2; } .analise-v small { font-size: 14px; font-weight: 400; letter-spacing: 0; color: var(--cinza); } .analise > .analise-s { display: block; font-size: 13px; color: var(--cinza); text-wrap: pretty; }
 .pago, .partes .pago { background: var(--rosa); } .guardado, .partes .guardado { background: var(--tinta); } .falta, .partes .falta { background: var(--trilha); }
 .cor { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 9px; }
 
@@ -201,7 +205,7 @@ button.linha:active, button.meta-l:active { opacity: 0.5; } .aviso:active, .f-bt
 .chip:disabled { opacity: 0.4; } .chip-mini { height: 32px; padding: 0 12px; font-size: 13px; flex: none; }
 .linha i.chip-mini { font-style: normal; display: grid; place-items: center; font-weight: 500; border-radius: 99px; background: var(--claro); }
 .f-btn { flex: 1; width: 100%; min-height: 48px; margin-top: 24px; padding: 0 20px; border-radius: 99px; background: var(--tinta); color: var(--fundo); font-weight: 500; text-align: center; } .botoes .f-btn { margin: 0; }
-.f-btn:disabled { opacity: 0.4; }
+.f-btn:disabled { opacity: 0.4; } a.f-btn { display: grid; place-items: center; text-decoration: none; }
 .f-btn.sec-b { background: var(--claro); color: var(--tinta); margin-top: 14px; } .botoes .sec-b { margin: 0; }
 .seg { display: flex; background: var(--claro); border-radius: 99px; padding: 4px; }
 .seg button { flex: 1; min-width: 0; height: 38px; padding: 0 10px; border-radius: 99px; font-size: 14px; font-weight: 500; color: var(--cinza); text-align: center; white-space: nowrap; transition: background 0.25s, color 0.25s; }

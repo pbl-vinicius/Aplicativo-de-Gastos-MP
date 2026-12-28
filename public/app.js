@@ -77,7 +77,7 @@ function aparenciaDoBem(b) {
 // ── Navegação ────────────────────────────────────────────────
 const TELAS = {
   home: () => renderHome(), gastos: () => renderGastos(), metas: () => renderMetas(), investir: () => renderInvestir(),
-  lista: () => renderLista(), plano: () => renderPlano(), limites: () => renderLimites(), bem: () => renderBem(), ajustes: () => renderAjustes(),
+  lista: () => renderLista(), plano: () => renderPlano(), limites: () => renderLimites(), analise: () => renderAnalise(), bem: () => renderBem(), ajustes: () => renderAjustes(),
   categorias: () => carregarCategorias(), pendencias: () => atualizarSino(),
 };
 function mostrar(id) {
@@ -268,6 +268,7 @@ function renderHome() {
     <div class="curva" id="curva"></div>
     <div class="eixo"><span>${dm(d.cicloInicio)}</span><span>${dm(d.cicloFim)}</span></div>
     ${avisoDoMes()}</div>
+    ${cartaoDaAnalise()}
     ${mesmaEpoca()}
     <section class="cartao">
       ${linha({ cara: 'calendar-blank', nome: 'Esta semana', sub: s.resta >= 0 ? 'para gastar até ' + dm(s.ate) : 'passou ' + brl0(-s.resta), valor: brl0(Math.max(0, s.resta)), acao: "abrirParte('extrato')" })}
@@ -543,6 +544,52 @@ function renderLista() {
     </div>`;
   const mes = serie.findIndex(m => MESES.indexOf(m.nome) === Number(vista.mes.slice(5, 7)) - 1);
   if (serie.length > 1) lerColuna('catbar', mes < 0 ? serie.length - 1 : mes);
+}
+
+// ── Análise ──────────────────────────────────────────────────
+// Onde dá para economizar: o que cortar, tirar ou trocar, o que pede atenção e o que fazer de outro jeito.
+const PARTES_DA_ANALISE = [['cortar', 'Cortar no dia a dia', 'pago'], ['trocar', 'Trocar assinaturas', 'guardado'], ['tirar', 'Tirar assinaturas', 'meio-termo']];
+const somaDaAnalise = parte => dados.analise[parte].reduce((s, i) => s + i.economia, 0);
+function cartaoDaAnalise() {
+  const a = dados.analise, maiores = [...a.cortar, ...a.trocar, ...a.tirar].sort((x, y) => y.economia - x.economia).slice(0, 3);
+  if (!maiores.length) return '';
+  return `<button class="cartao analise" onclick="openSub('analise','Análise')">
+    <span class="bloco-t">Onde economizar${SETA}</span>
+    <span class="analise-v">até ${brl0(a.total)}<small> por mês</small></span>
+    ${barraDaAnalise()}
+    <span class="analise-s">${maiores.length > 1 ? 'Os maiores' : 'O maior'}: ${esc(emLista(maiores.map(i => i.titulo)))}</span></button>`;
+}
+const juntos = texto => esc(texto).replace(/R\$ /g, 'R$\u00a0'); // o valor não se separa do R$ na quebra de linha
+const emLista = l => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l.at(-1)}`);
+const barraDaAnalise = () => `<span class="partes fina" role="img" aria-label="${PARTES_DA_ANALISE.map(([p, nome]) => `${nome}: ${brl0(somaDaAnalise(p))}`).join(', ')}">${PARTES_DA_ANALISE.map(([p, , cor]) => (somaDaAnalise(p) > 0 ? `<i class="${cor}" style="flex-grow:${somaDaAnalise(p) / dados.analise.total}"></i>` : '')).join('')}</span>`;
+function renderAnalise() {
+  const a = dados.analise, cara = i => (i.nome ? rosto(i.nome) : i.icone || aparencia(i.categoria));
+  const itens = parte => a[parte].map((i, n) => linha({ cara: i.nome && i.categoria && !servicoDe(i.nome) ? aparencia(i.categoria) : cara(i), nome: esc(maiuscula(i.titulo)), sub: juntos(i.sub), solto: true, valor: i.economia || i.valor ? brl0(i.economia || i.valor) : '', acao: `abrirDica('${parte}', ${n})` })).join('');
+  const parte = (id, titulo) => (a[id].length ? bloco(titulo, itens(id), a[id][0].economia ? aoLado(brl0(somaDaAnalise(id)) + ' por mês') : '') : '');
+  $('analise-body').innerHTML = `
+    ${capa(heroi('Dá para economizar até', brl0(a.total), a.base ? `por mês, comparado com ${nomeMes(a.base)}` : 'por mês') + `<div class="dentro da-analise">${barraDaAnalise()}${PARTES_DA_ANALISE.filter(([p]) => somaDaAnalise(p) > 0).map(([p, nome, cor]) => conta(`<i class="cor ${cor}"></i>${nome}`, brl0(somaDaAnalise(p)))).join('')}</div>`)}
+    <div>
+      ${parte('cortar', 'Dá para cortar')}
+      ${parte('tirar', 'Assinaturas para tirar')}
+      ${parte('atencao', 'Onde ter atenção')}
+      ${parte('trocar', 'Troque de assinatura')}
+      ${parte('habitos', 'Faça de outro jeito')}
+      ${a.ocultas ? `<div class="fora"><button class="f-btn sec-b" onclick="mudarAnalise({ tudo: true }, 'Tudo de volta')">Mostrar ${plural(a.ocultas, 'sugestão oculta', 'sugestões ocultas')}</button></div>` : ''}
+      <p class="texto-c">A análise se refaz sozinha a cada gasto lançado${a.base ? `. Os hábitos vêm de ${nomeMes(a.base)}, o último mês fechado` : ''}. Os preços das trocas são de ${dm(a.precosDe)}.</p>
+    </div>`;
+}
+const mudarAnalise = (corpo, msg, volta) => gravar(() => api('/analise', 'POST', corpo), msg, volta && (() => api('/analise', 'POST', volta)));
+function abrirDica(parte, n) {
+  const i = dados.analise[parte][n], r = i.assinaturas && i.assinaturas.length === 1 ? recorrentes.find(x => x.id === i.assinaturas[0]) : null;
+  const porMes = i.economia ? `Economiza ${brl0(i.economia)} por mês${parte === 'cortar' ? '' : `, ${brl0(i.economia * 12)} por ano`}` : i.sub;
+  const acao = parte === 'tirar' && r ? (r.cancelar ? ['Já está na lista de cancelar', "fecharFolha();abrirParte('assinaturas')"] : ['Quero cancelar', `marcarCancelar(${r.id}, true)`])
+    : parte === 'cortar' && i.media ? [`Pôr um limite de ${brl0(i.media)}`, `abrirLimite(dados.analise.cortar[${n}].categoria, ${Math.round(i.media)})`]
+      : i.chave.startsWith('atencao:fora') || i.chave.startsWith('atencao:reajuste') ? ['Ver as assinaturas', "fecharFolha();abrirParte('assinaturas')"] : null;
+  abrirFolha('', `<span class="marca">${i.nome ? rosto(i.nome, 'g') : ''}<span>${esc(maiuscula(i.titulo))}<small>${esc(maiuscula(porMes))}</small></span></span>`, `
+    ${i.detalhe ? `<p class="nota">${juntos(i.detalhe)}</p>` : ''}
+    ${acao ? `<button class="f-btn" onclick="${acao[1]}">${acao[0]}</button>` : ''}
+    ${i.link ? `<a class="f-btn${acao ? ' sec-b' : ''}" href="${esc(i.link)}" target="_blank" rel="noopener">Ver de onde veio o preço</a>` : ''}
+    <button class="rem" onclick="mudarAnalise({ ocultar: dados.analise['${parte}'][${n}].chave }, 'Não mostro mais', { mostrar: dados.analise['${parte}'][${n}].chave })">Não serve para a gente</button>`);
 }
 
 // ── Limites por categoria ────────────────────────────────────
@@ -969,11 +1016,11 @@ function salvarMeta() {
   gravar(() => api('/meta-economia', 'POST', { valor }), valor > 0 ? 'Meta de ' + brl0(valor) + ' gravada' : 'Mês sem meta');
 }
 let limiteDe = '';
-function abrirLimite(categoria) {
+function abrirLimite(categoria, sugerido = '') {
   limiteDe = categoria;
   const sug = (dados.sugestoesMetas || {})[categoria] || 0, atual = limites[categoria] || 0;
   abrirFolha('Limite de gasto no mês', esc(categoria), `
-    ${campo('l-valor', 'Valor mensal', `inputmode="numeric" placeholder="R$ 0" value="${atual || ''}" onkeydown="if(event.key==='Enter')salvarLimite()"`)}
+    ${campo('l-valor', 'Valor mensal', `inputmode="numeric" placeholder="R$ 0" value="${atual || sugerido}" onkeydown="if(event.key==='Enter')salvarLimite()"`)}
     ${sug > 0 ? `<p class="nota">A média dos últimos 3 meses é ${brl0(sug)}.</p>` : ''}
     <button class="f-btn" onclick="salvarLimite()">Salvar limite</button>
     ${atual ? '<button class="rem" onclick="salvarLimite(0)">Remover limite</button>' : ''}`, 'l-valor');

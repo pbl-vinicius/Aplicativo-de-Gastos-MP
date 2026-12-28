@@ -340,6 +340,17 @@ test('o que notei some quando é ocultado e volta quando ele pede', async () => 
   await pedir('DELETE', '/gastos/' + outra);
 });
 
+test('a análise sugere, esconde o que não serve e mostra de novo', async () => {
+  await pedir('POST', '/recorrentes', { tipo: 'assinaturas', descricao: 'Zyx', valor: 60, categoria: '' });
+  const sugeridas = async () => (await painel()).analise.tirar.map(i => i.chave), chave = 'tirar:zyx';
+  assert.ok((await sugeridas()).includes(chave));
+  await pedir('POST', '/analise', { ocultar: chave });
+  assert.deepStrictEqual([(await sugeridas()).includes(chave), (await painel()).analise.ocultas], [false, 1]);
+  await pedir('POST', '/analise', { tudo: true });
+  assert.ok((await sugeridas()).includes(chave));
+  await db.q("DELETE FROM recorrentes WHERE descricao = 'Zyx'");
+});
+
 test('renomear o parcelado mantém o carro ligado às parcelas', async () => {
   const r = (await pedir('GET', '/recorrentes')).itens.find(x => x.descricao === 'Carro');
   await pedir('PATCH', `/recorrentes/${r.id}`, { descricao: 'Carro novo', valor: 1100, categoria: 'Outros', escopo: 'sempre' });
