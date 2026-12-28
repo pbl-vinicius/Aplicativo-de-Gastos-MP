@@ -1115,10 +1115,10 @@ function vencimento(c) {
 function avisoDeContas() {
   const { avisos } = dados.contas, c = avisos[0];
   if (!c) return '';
-  // Com prazos diferentes, o prazo grande fala da conta mais urgente.
-  const qual = avisos.some(x => x.pagarAte !== c.pagarAte) ? esc(c.nome) : plural(avisos.length, 'conta', 'contas') + ' para pagar';
+  // Com prazos diferentes, o título fala da conta mais urgente.
+  const qual = avisos.some(x => x.pagarAte !== c.pagarAte) ? `${esc(maiuscula(c.nome))} primeiro. ` : c.dias > 1 ? `Até ${quandoVence(c.pagarAte)}. ` : '';
   return `<section class="capa pagar${urgente(c) ? ' ja' : ''}" aria-label="Contas a pagar">
-    ${heroi(qual, prazoDaConta(c), `${c.dias > 1 ? `até ${quandoVence(c.pagarAte)}. ` : ''}${avisos.length > 1 ? 'Toque na que já pagou.' : 'Toque quando pagar.'}`, 'prazo')}
+    <header class="heroi"><h1>${prazoDaConta(c)}${c.dias > 1 ? ' para pagar' : ''}</h1><p class="heroi-l">${qual}${avisos.length > 1 ? 'Toque na que já pagou.' : 'Toque quando pagar.'}</p></header>
     <div class="dentro">${avisos.map(x => `<button class="linha" onclick="abrirConta('${esc(x.chave)}')"><i class="feito"></i><span class="meio"><span class="n">${esc(maiuscula(x.nome))}</span><span class="s">${vencimento(x)}</span></span><span class="v">${x.valor === null ? '' : x.certo ? brl(x.valor) : 'cerca de ' + brl0(x.valor)}</span></button>`).join('')}</div>
   </section>`;
 }
