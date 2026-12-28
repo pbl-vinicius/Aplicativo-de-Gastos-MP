@@ -1106,32 +1106,27 @@ const quandoVence = iso => `${SEMANA[new Date(iso + 'T00:00:00Z').getUTCDay()]},
 const valorDaConta = c => (c.valor === null ? '' : c.certo ? brl(c.valor) : 'cerca de ' + brl0(c.valor));
 const urgente = c => c.dias <= 0;
 // O prazo é o último dia útil: vencimento em feriado ou fim de semana não espera.
-const prazoGrande = c => (c.atraso ? plural(c.atraso, 'dia', 'dias') : c.dias <= 0 ? 'Hoje' : c.dias === 1 ? 'Amanhã' : c.dias + ' dias');
+const prazoDaConta = c => (c.atraso ? `${plural(c.atraso, 'dia', 'dias')} de atraso` : c.dias <= 0 ? 'Pague hoje' : c.dias === 1 ? 'Pague até amanhã' : `Faltam ${c.dias} dias`);
 function vencimento(c) {
   if (c.atraso) return `Venceu ${quandoVence(c.vence)}`;
-  const feriado = { feriado: ', feriado', 'dia sem banco': ', dia sem banco' }[c.motivo] || '';
+  const feriado = { feriado: ', feriado', 'dia sem banco': ', sem banco' }[c.motivo] || '';
   return `Vence ${quandoVence(c.vence)}${feriado}`;
 }
 function avisoDeContas() {
-  const { avisos } = dados.contas, c = avisos[0], uma = avisos.length === 1;
+  const { avisos } = dados.contas, c = avisos[0];
   if (!c) return '';
-  const total = valorDaConta(c), prazo = c.atraso ? (total ? 'de atraso em' : 'de atraso') : c.dias <= 1 ? 'é o último dia para pagar' : 'para pagar';
-  // Com prazos diferentes, o número grande fala da conta mais urgente.
-  const qual = avisos.some(x => x.pagarAte !== c.pagarAte) ? ' de ' + esc(c.nome) : '';
-  return `<section class="pagar${urgente(c) ? ' ja' : ''}" aria-label="Contas a pagar">
-    <h2>${uma ? esc(c.nome) : plural(avisos.length, 'conta', 'contas') + ' para pagar'}</h2>
-    <div class="pagar-g">${prazoGrande(c)}</div>
-    ${uma ? `<p class="pagar-v">${prazo}${total ? ' ' + total : ''}</p>
-    <p>${vencimento(c)}.${c.motivo && c.dias >= 0 ? ` Pague até ${quandoVence(c.pagarAte)}.` : ''}</p>
-    <button class="f-btn" onclick="abrirConta('${esc(c.chave)}')">Já paguei</button>` : `<p class="pagar-v">${c.atraso ? 'de atraso' + (qual && ' em ' + esc(c.nome)) : c.dias <= 1 ? 'é o último dia' + qual : 'até ' + quandoVence(c.pagarAte)}</p>
-    ${avisos.map(x => `<button class="pagar-l" onclick="abrirConta('${esc(x.chave)}')"><span class="meio"><b>${esc(x.nome)}</b>${valorDaConta(x) ? `<strong>${valorDaConta(x)}</strong>` : ''}<small>${vencimento(x)}</small></span><em>Já paguei</em></button>`).join('')}`}
+  // Com prazos diferentes, o prazo grande fala da conta mais urgente.
+  const qual = avisos.some(x => x.pagarAte !== c.pagarAte) ? esc(c.nome) : plural(avisos.length, 'conta', 'contas') + ' para pagar';
+  return `<section class="capa pagar${urgente(c) ? ' ja' : ''}" aria-label="Contas a pagar">
+    ${heroi(qual, prazoDaConta(c), `${c.dias > 1 ? `até ${quandoVence(c.pagarAte)}. ` : ''}${avisos.length > 1 ? 'Toque na que já pagou.' : 'Toque quando pagar.'}`, 'prazo')}
+    <div class="dentro">${avisos.map(x => `<button class="linha" onclick="abrirConta('${esc(x.chave)}')"><i class="feito"></i><span class="meio"><span class="n">${esc(maiuscula(x.nome))}</span><span class="s">${vencimento(x)}</span></span><span class="v">${x.valor === null ? '' : x.certo ? brl(x.valor) : 'cerca de ' + brl0(x.valor)}</span></button>`).join('')}</div>
   </section>`;
 }
 // Nas outras abas o aviso vira uma faixa que leva ao grande.
 function lembrarContas() {
   const [c, ...resto] = dados.contas.avisos;
   document.querySelectorAll('.faixa').forEach(f => {
-    f.innerHTML = !c ? '' : `<button class="pagar-f${urgente(c) ? ' ja' : ''}" onclick="goMain('home')"><span>${resto.length ? plural(resto.length + 1, 'conta', 'contas') + ' para pagar' : esc(c.nome)}</span><b>${c.atraso ? prazoGrande(c) + ' de atraso' : prazoGrande(c)}</b></button>`;
+    f.innerHTML = !c ? '' : `<button class="pagar-f${urgente(c) ? ' ja' : ''}" onclick="goMain('home')"><span>${resto.length ? plural(resto.length + 1, 'conta', 'contas') + ' para pagar' : esc(c.nome)}</span><b>${prazoDaConta(c)}</b></button>`;
   });
 }
 function linhaDasContas() {
