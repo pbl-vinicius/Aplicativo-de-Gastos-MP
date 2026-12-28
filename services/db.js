@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS recorrentes (
 );
 ALTER TABLE recorrentes ADD COLUMN IF NOT EXISTS dia INTEGER;
 ALTER TABLE recorrentes ADD COLUMN IF NOT EXISTS cancelar BOOLEAN NOT NULL DEFAULT false;
+-- como o item é pago: ver services/contas.js
+ALTER TABLE recorrentes ADD COLUMN IF NOT EXISTS avisar TEXT;
 CREATE TABLE IF NOT EXISTS recorrentes_mes (
   recorrente_id INTEGER NOT NULL REFERENCES recorrentes(id) ON DELETE CASCADE,
   mes TEXT NOT NULL,

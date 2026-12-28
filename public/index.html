@@ -21,9 +21,9 @@
 
   <!-- Abas -->
   <main id="view-home" class="panel active"><div id="home-body"><div class="loading"><div class="spinner"></div></div></div></main>
-  <main id="view-gastos" class="panel"><div id="gastos-body"></div></main>
-  <main id="view-metas" class="panel"><div id="metas-body"></div></main>
-  <main id="view-investir" class="panel"><div id="investir-body"></div></main>
+  <main id="view-gastos" class="panel"><div class="faixa"></div><div id="gastos-body"></div></main>
+  <main id="view-metas" class="panel"><div class="faixa"></div><div id="metas-body"></div></main>
+  <main id="view-investir" class="panel"><div class="faixa"></div><div id="investir-body"></div></main>
 
   <!-- Telas internas -->
   <div id="view-mais" class="panel"><div>
@@ -34,6 +34,7 @@
       <button class="linha" onclick="openSub('plano','Plano do mês')"><span class="bola"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-calendar-blank"/></svg></span><span class="meio"><span class="n" style="display:block">Plano do mês</span><span class="s" style="display:block">A conta até o fim da fatura</span></span><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-caret-right"/></svg></button>
       <button class="linha" onclick="abrirParte('assinaturas')"><span class="bola"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-arrows-clockwise"/></svg></span><span class="meio"><span class="n" style="display:block">Assinaturas</span><span class="s" style="display:block">O que pagam todo mês e o que cancelar</span></span><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-caret-right"/></svg></button>
       <button class="linha" onclick="abrirParte('fixos')"><span class="bola"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-receipt"/></svg></span><span class="meio"><span class="n" style="display:block">Fixos e renda</span><span class="s" style="display:block">Contas, parcelas e salário</span></span><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-caret-right"/></svg></button>
+      <button class="linha" onclick="openSub('contas','Contas a pagar')"><span class="bola"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-bell"/></svg></span><span class="meio"><span class="n" style="display:block">Contas a pagar</span><span class="s" style="display:block">Vencimentos e o que já foi pago</span></span></button>
       <button class="linha" onclick="openSub('limites','Limites')"><span class="bola"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-gauge"/></svg></span><span class="meio"><span class="n" style="display:block">Limites</span><span class="s" style="display:block">Quanto gastar em cada categoria</span></span><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-caret-right"/></svg></button>
       <button class="linha" onclick="openSub('categorias','Categorias')"><span class="bola"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-tag"/></svg></span><span class="meio"><span class="n" style="display:block">Categorias</span><span class="s" style="display:block">Ver e criar</span></span><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-caret-right"/></svg></button>
       <button class="linha" onclick="openSub('ajustes','Ajustes')"><span class="bola"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-gear-six"/></svg></span><span class="meio"><span class="n" style="display:block">Ajustes</span><span class="s" style="display:block">Vale, Carteira, Telegram e planilha</span></span><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-caret-right"/></svg></button>
@@ -42,6 +43,7 @@
   <div id="view-lista" class="panel"><div id="lista-body"></div></div>
   <div id="view-plano" class="panel"><div id="plano-body"></div></div>
   <div id="view-analise" class="panel"><div id="analise-body"></div></div>
+  <div id="view-contas" class="panel"><div id="contas-body"></div></div>
   <div id="view-limites" class="panel"><div id="limites-body"></div></div>
   <div id="view-bem" class="panel"><div id="bem-body"></div></div>
   <div id="view-pendencias" class="panel"><div class="pend"><h1 class="titulo-t">Para conferir</h1><div id="pend-vazio"></div><div id="pendentes"></div><div id="avisos"></div></div></div>

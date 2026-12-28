@@ -351,6 +351,42 @@ test('a análise sugere, esconde o que não serve e mostra de novo', async () =>
   await db.q("DELETE FROM recorrentes WHERE descricao = 'Zyx'");
 });
 
+test('conta a pagar: avisa, só sai com a confirmação e acompanha o valor pago', async () => {
+  await pedir('POST', '/recorrentes', { tipo: 'fixos', descricao: 'Zluz', valor: 200, categoria: '', dia: 11, avisar: 'aviso' });
+  const contas = async () => (await painel()).contas, item = async () => (await pedir('GET', '/recorrentes')).itens.find(x => x.descricao === 'Zluz');
+  const aviso = async () => (await contas()).avisos.find(c => c.nome === 'Zluz'), { chave, vence } = await aviso();
+  assert.strictEqual(vence, '2027-02-11');
+  assert.strictEqual((await pedir('POST', '/contas/pagar', { chave: 'fixo:999:2027-02' })).status, 400);
+
+  await pedir('POST', '/contas/pagar', { chave, valor: 230 });
+  assert.deepStrictEqual([await aviso(), (await item()).valorNoMes, (await contas()).pagas[0].valor], [undefined, 230, 230]);
+  await pedir('POST', '/contas/desfazer', { chave });
+  assert.deepStrictEqual([(await aviso()).valor, (await item()).valorNoMes], [200, null]);
+
+  // Mudar o valor "daqui para frente" troca o item por outro, e o que foi pago continua pago.
+  await db.q("UPDATE recorrentes SET inicio = '2027-01' WHERE descricao = 'Zluz'");
+  await pedir('POST', '/contas/pagar', { chave });
+  await pedir('PATCH', `/recorrentes/${(await item()).id}`, { descricao: 'Zluz', valor: 250, dia: 11, avisar: 'aviso', escopo: 'sempre' });
+  assert.deepStrictEqual([await aviso(), (await item()).valor, (await item()).avisar], [undefined, 250, 'aviso']);
+  await db.q("DELETE FROM recorrentes WHERE descricao = 'Zluz'");
+});
+
+test('fatura: valor corrigido, outro cartão e o principal, que não sai', async () => {
+  const contas = async () => (await painel()).contas, chave = 'fatura:principal:2027-03';
+  const fatura = (await contas()).avisos.find(c => c.cartao === 'principal'); // a de fevereiro venceu e ninguém confirmou
+  assert.ok(fatura.atraso > 0 && fatura.valor > 0 && !fatura.certo);
+  await pedir('POST', '/contas/pagar', { chave: fatura.chave, valor: 4321, corrigir: true });
+  assert.deepStrictEqual((({ valor, certo }) => [valor, certo])((await contas()).avisos.find(c => c.chave === fatura.chave)), [4321, true]);
+  assert.strictEqual((await contas()).proximas.find(c => c.chave === chave).aberta, true);
+
+  await pedir('POST', '/contas/cartao', { nome: 'Outro', dia: 12 });
+  const outro = (await contas()).avisos.find(c => c.nome === 'Outro');
+  assert.deepStrictEqual([outro.vence, outro.valor], ['2027-02-12', null]);
+  assert.strictEqual((await pedir('POST', '/contas/cartao', { id: 'principal', tirar: true })).status, 400);
+  await pedir('POST', '/contas/cartao', { id: outro.cartao, tirar: true });
+  assert.deepStrictEqual((await contas()).cartoes.map(c => c.id), ['principal']);
+});
+
 test('renomear o parcelado mantém o carro ligado às parcelas', async () => {
   const r = (await pedir('GET', '/recorrentes')).itens.find(x => x.descricao === 'Carro');
   await pedir('PATCH', `/recorrentes/${r.id}`, { descricao: 'Carro novo', valor: 1100, categoria: 'Outros', escopo: 'sempre' });

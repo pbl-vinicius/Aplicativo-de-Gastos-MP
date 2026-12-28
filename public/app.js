@@ -77,7 +77,7 @@ function aparenciaDoBem(b) {
 // ── Navegação ────────────────────────────────────────────────
 const TELAS = {
   home: () => renderHome(), gastos: () => renderGastos(), metas: () => renderMetas(), investir: () => renderInvestir(),
-  lista: () => renderLista(), plano: () => renderPlano(), limites: () => renderLimites(), analise: () => renderAnalise(), bem: () => renderBem(), ajustes: () => renderAjustes(),
+  lista: () => renderLista(), plano: () => renderPlano(), limites: () => renderLimites(), analise: () => renderAnalise(), contas: () => renderContas(), bem: () => renderBem(), ajustes: () => renderAjustes(),
   categorias: () => carregarCategorias(), pendencias: () => atualizarSino(),
 };
 function mostrar(id) {
@@ -121,6 +121,7 @@ async function desenhar(deNovo) {
     const primeira = !dados;
     await buscarDados(deNovo);
     if (primeira || deNovo) conferir();
+    lembrarContas();
     if (TELAS[id] && (telaAtual ? telaAtual.id : abaAtual) === id) await TELAS[id]();
   } catch (e) {
     if (alvo) alvo.innerHTML = `<div class="loading"><span class="erro">${esc(e.message)}</span><button class="chip" onclick="desenhar(true)">Tentar de novo</button></div>`;
@@ -262,7 +263,7 @@ function abrirGrupo(i) {
 }
 function renderHome() {
   const d = dados, s = d.semana, hoje = hojeISO(), passados = doMes.lista.filter(t => t.quando && t.quando <= hoje), vem = doMes.lista.filter(t => t.quando > hoje);
-  $('home-body').innerHTML = `<div class="capa">
+  $('home-body').innerHTML = `${avisoDeContas()}<div class="capa">
     <header class="heroi"><h1 id="curva-t"></h1><div class="heroi-v" id="curva-val"></div><button class="heroi-l" id="curva-lbl" onclick="openSub('plano','Plano do mês')"></button></header>
     <div class="compara" id="compara"></div>
     <div class="curva" id="curva"></div>
@@ -272,6 +273,7 @@ function renderHome() {
     ${mesmaEpoca()}
     <section class="cartao">
       ${linha({ cara: 'calendar-blank', nome: 'Esta semana', sub: s.resta >= 0 ? 'para gastar até ' + dm(s.ate) : 'passou ' + brl0(-s.resta), valor: brl0(Math.max(0, s.resta)), acao: "abrirParte('extrato')" })}
+      ${linhaDasContas()}
       ${linhaDoVale()}
     </section>
     ${bloco('Gastos', passados.slice(0, 5).map(t => linhaGasto(t)).join('') || '<p class="vazio">O que passar na Carteira ou for lançado no + aparece aqui.</p>', '', "abrirParte('extrato')")}
@@ -1099,6 +1101,90 @@ function apagarBem(id) {
   gravar(() => api('/bens/' + id, 'DELETE'), 'Apagado');
 }
 
+// ── Contas a pagar ───────────────────────────────────────────
+const quandoVence = iso => `${SEMANA[new Date(iso + 'T00:00:00Z').getUTCDay()]}, ${dm(iso)}`;
+const valorDaConta = c => (c.valor === null ? '' : c.certo ? brl(c.valor) : 'cerca de ' + brl0(c.valor));
+const urgente = c => c.dias <= 0;
+// O prazo é o último dia útil: vencimento em feriado ou fim de semana não espera.
+const prazoGrande = c => (c.atraso ? plural(c.atraso, 'dia', 'dias') : c.dias <= 0 ? 'Hoje' : c.dias === 1 ? 'Amanhã' : c.dias + ' dias');
+function vencimento(c) {
+  if (c.atraso) return `Venceu ${quandoVence(c.vence)}`;
+  const feriado = { feriado: ', feriado', 'dia sem banco': ', dia sem banco' }[c.motivo] || '';
+  return `Vence ${quandoVence(c.vence)}${feriado}`;
+}
+function avisoDeContas() {
+  const { avisos } = dados.contas, c = avisos[0], uma = avisos.length === 1;
+  if (!c) return '';
+  const total = valorDaConta(c), prazo = c.atraso ? (total ? 'de atraso em' : 'de atraso') : c.dias <= 1 ? 'é o último dia para pagar' : 'para pagar';
+  // Com prazos diferentes, o número grande fala da conta mais urgente.
+  const qual = avisos.some(x => x.pagarAte !== c.pagarAte) ? ' de ' + esc(c.nome) : '';
+  return `<section class="pagar${urgente(c) ? ' ja' : ''}" aria-label="Contas a pagar">
+    <h2>${uma ? esc(c.nome) : plural(avisos.length, 'conta', 'contas') + ' para pagar'}</h2>
+    <div class="pagar-g">${prazoGrande(c)}</div>
+    ${uma ? `<p class="pagar-v">${prazo}${total ? ' ' + total : ''}</p>
+    <p>${vencimento(c)}.${c.motivo && c.dias >= 0 ? ` Pague até ${quandoVence(c.pagarAte)}.` : ''}</p>
+    <button class="f-btn" onclick="abrirConta('${esc(c.chave)}')">Já paguei</button>` : `<p class="pagar-v">${c.atraso ? 'de atraso' + (qual && ' em ' + esc(c.nome)) : c.dias <= 1 ? 'é o último dia' + qual : 'até ' + quandoVence(c.pagarAte)}</p>
+    ${avisos.map(x => `<button class="pagar-l" onclick="abrirConta('${esc(x.chave)}')"><span class="meio"><b>${esc(x.nome)}</b>${valorDaConta(x) ? `<strong>${valorDaConta(x)}</strong>` : ''}<small>${vencimento(x)}</small></span><em>Já paguei</em></button>`).join('')}`}
+  </section>`;
+}
+// Nas outras abas o aviso vira uma faixa que leva ao grande.
+function lembrarContas() {
+  const [c, ...resto] = dados.contas.avisos;
+  document.querySelectorAll('.faixa').forEach(f => {
+    f.innerHTML = !c ? '' : `<button class="pagar-f${urgente(c) ? ' ja' : ''}" onclick="goMain('home')"><span>${resto.length ? plural(resto.length + 1, 'conta', 'contas') + ' para pagar' : esc(c.nome)}</span><b>${c.atraso ? prazoGrande(c) + ' de atraso' : prazoGrande(c)}</b></button>`;
+  });
+}
+function linhaDasContas() {
+  const { avisos, proximas } = dados.contas, c = avisos[0] || proximas[0];
+  return linha({ cara: 'receipt', nome: 'Contas a pagar', sub: avisos.length > 1 ? avisos.length + ' para pagar agora' : c ? esc(c.nome) + ' em ' + dm(c.pagarAte) : 'nada por agora', valor: c && c.valor !== null && avisos.length < 2 ? brl0(c.valor) : '', acao: "openSub('contas','Contas a pagar')" });
+}
+function renderContas() {
+  const { avisos, proximas, pagas, semDia, cartoes } = dados.contas;
+  $('contas-body').innerHTML = `<h1 class="titulo-t">Contas a pagar</h1>${avisoDeContas()}
+    ${semDia.length ? bloco('Falta o dia do vencimento', semDia.map(c => linha({ cara: 'calendar-blank', nome: esc(maiuscula(c.nome)), sub: 'sem o dia não dá para avisar', valor: '<i class="chip-mini">Informar</i>', acao: `abrirRecorrente(${c.recorrenteId})` })).join('')) : ''}
+    ${bloco('Próximas', proximas.map(c => linha({
+      cara: c.cartao ? 'receipt' : c.recorrenteId ? aparencia((recorrentes.find(r => r.id === c.recorrenteId) || {}).categoria) : 'house', nome: esc(maiuscula(c.nome)),
+      sub: `${quandoVence(c.vence)}${c.motivo ? ', pague até ' + dm(c.pagarAte) : ''}`, valor: c.aberta ? 'aberta' : c.valor === null ? '' : brl0(c.valor), acao: `abrirConta('${esc(c.chave)}')`,
+    })).join('') || '<p class="vazio">Nada nos próximos dias.</p>')}
+    ${bloco('Cartões', cartoes.map(c => linha({ cara: 'receipt', nome: esc(c.nome), sub: `vence todo dia ${c.dia}`, seta: true, acao: `abrirCartao('${esc(c.id)}')` })).join(''), mais('abrirCartao()', 'Adicionar cartão'))}
+    ${pagas.length ? bloco('Pagas', pagas.map(c => linha({ cara: 'receipt', nome: esc(maiuscula(c.nome)), sub: `paga em ${dm(c.pagaEm)}`, valor: c.valor === null ? '' : brl0(c.valor), acao: `abrirPaga('${esc(c.chave)}')` })).join('')) : ''}
+    <div class="fora"><button class="f-btn sec-b" onclick="abrirRecorrente(null, false, 'aviso')">Adicionar conta</button></div>
+    <p class="texto-c nota">O aviso grande aparece 3 dias antes do último dia útil e só sai quando alguém toca em Já paguei.</p>`;
+}
+const acharConta = chave => [...dados.contas.avisos, ...dados.contas.proximas, ...dados.contas.pagas].find(c => c.chave === chave);
+function abrirConta(chave) {
+  const c = acharConta(chave);
+  if (!c) return toast('Essa conta já foi paga.');
+  abrirFolha(vencimento(c), esc(c.nome), `
+    <input class="big-inp" id="cp-valor" inputmode="decimal" placeholder="R$ 0,00" value="${c.valor === null ? '' : 'R$ ' + paraCampo(c.certo ? c.valor : Math.round(c.valor))}" aria-label="Valor pago"/>
+    <p class="nota">${c.recorrenteId ? 'Se veio outro valor, corrija aqui. O mês acompanha.' : c.valor === null ? 'O valor é opcional.' : c.certo ? 'Se veio outro valor, corrija aqui.' : 'O valor é uma estimativa. Corrija se souber o certo.'}</p>
+    <button class="f-btn" onclick="pagarConta('${esc(chave)}')">Confirmar que paguei</button>
+    <button class="f-btn sec-b" onclick="pagarConta('${esc(chave)}', true)">Ainda não, só salvar o valor</button>
+    ${c.cartao ? `<button class="rem" onclick="$('cp-valor').value='R$ 0';pagarConta('${esc(chave)}')">Veio zerada</button>` : ''}`);
+}
+function pagarConta(chave, corrigir) {
+  const valor = lerValor($('cp-valor').value), c = acharConta(chave);
+  if (corrigir && valor === null) return erroFolha('Faltou o valor.');
+  // A estimativa que ninguém corrigiu continua estimativa.
+  const mudou = valor !== null && valor !== (c.valor !== null && !c.certo ? Math.round(c.valor) : c.valor);
+  gravar(() => api('/contas/pagar', 'POST', { chave, corrigir: Boolean(corrigir), ...(mudou || corrigir ? { valor } : {}) }), corrigir ? 'Valor salvo' : 'Conta paga', corrigir ? null : () => api('/contas/desfazer', 'POST', { chave }));
+}
+function abrirPaga(chave) {
+  const c = acharConta(chave);
+  abrirFolha(`Paga em ${dm(c.pagaEm)}`, esc(c.nome), `
+    ${conta('Valor', c.valor === null ? 'não informado' : brl(c.valor))}${conta('Vencimento', quandoVence(c.vence))}
+    <button class="rem" onclick="gravar(() => api('/contas/desfazer', 'POST', { chave: '${esc(chave)}' }), 'Voltou para a lista')">Ainda não foi paga</button>`);
+}
+function abrirCartao(id) {
+  const c = dados.contas.cartoes.find(x => x.id === id), principal = id === 'principal';
+  abrirFolha('Cartões', c ? esc(c.nome) : 'Adicionar cartão', `
+    ${campo('ct-nome', 'Nome', `maxlength="40" placeholder="ex: Fatura do Nubank" value="${esc(c ? c.nome : '')}"`)}
+    ${principal ? '<p class="nota">Vence no dia 1. É o cartão que define o mês do app.</p>' : campo('ct-dia', 'Dia do vencimento', `type="number" inputmode="numeric" min="1" max="31" placeholder="ex: 10" value="${c ? c.dia : ''}"`)}
+    <button class="f-btn" onclick="salvarCartao(${c ? `'${esc(id)}'` : ''})">Salvar</button>
+    ${c && !principal ? `<button class="rem" onclick="gravar(() => api('/contas/cartao', 'POST', { id: '${esc(id)}', tirar: true }), 'Cartão fora da lista')">Tirar da lista</button>` : ''}`, c ? '' : 'ct-nome');
+}
+const salvarCartao = id => gravar(() => api('/contas/cartao', 'POST', { id, nome: $('ct-nome').value, ...($('ct-dia') ? { dia: $('ct-dia').value } : {}) }), 'Salvo');
+
 // ── Fixos, parcelas e renda ──────────────────────────────────
 const TIPOS_FIXOS = [['renda', 'Renda'], ['fixos', 'Contas fixas'], ['assinaturas', 'Assinaturas'], ['parcelado', 'Parcelados'], ['provisionados', 'Provisionados']];
 let recorrentes = [];
@@ -1121,7 +1207,9 @@ function renderFixos() {
     })).join(''), aoLado(brl0(somaDe(itens))));
   }).join('');
 }
-async function abrirRecorrente(id, comum) {
+const PAGAMENTOS = [['aviso', 'Com aviso'], ['fatura', 'Na fatura'], ['sem', 'Sem aviso']];
+const campoAviso = atual => seg('r-avisar', 'Como vocês pagam', PAGAMENTOS, atual) + '<p class="nota">Com aviso: lembra 3 dias antes e só para quando alguém confirma. Na fatura: já cai no cartão.</p>';
+async function abrirRecorrente(id, comum, avisar = 'fatura') {
   try { await categorias(); } catch (e) { return toast(e.message); }
   if (id) {
     const r = recorrentes.find(x => x.id === id);
@@ -1132,7 +1220,8 @@ async function abrirRecorrente(id, comum) {
       ${r.futuro ? '' : seg('r-escopo', 'O valor vale para', [['sempre', 'Daqui para frente'], ['mes', 'Só ' + nomeMes(dados.mesChave)]], 'sempre')}
       ${campo('r-desc', 'Nome', `maxlength="60" value="${esc(r.descricao)}"`)}
       ${r.tipo === 'renda' ? '' : `<label class="f-lbl" for="r-cat">Categoria</label><select class="f-sel" id="r-cat">${opcoesCategoria(r.categoria, 'Sem categoria')}</select>`}
-      <div class="duas">${r.tipo === 'fixos' || r.tipo === 'assinaturas' ? `<div>${campoDia(r.dia)}</div>` : ''}${r.parcelas ? '' : `<div>${campo('r-fim', 'Último mês (opcional)', `type="month" value="${r.fim || ''}"`)}</div>`}</div>
+      <div class="duas">${['fixos', 'assinaturas', 'parcelado'].includes(r.tipo) ? `<div>${campoDia(r.dia)}</div>` : ''}${r.parcelas ? '' : `<div>${campo('r-fim', 'Último mês (opcional)', `type="month" value="${r.fim || ''}"`)}</div>`}</div>
+      ${r.tipo === 'fixos' || r.tipo === 'parcelado' ? campoAviso(r.avisar) : ''}
       <button class="f-btn" onclick="salvarRecorrente(${id})">Salvar</button>
       <button class="rem" onclick="encerrar(${id})">${r.tipo === 'provisionados' ? 'Apagar' : 'Encerrar'}</button>`);
   }
@@ -1144,6 +1233,7 @@ async function abrirRecorrente(id, comum) {
     <div id="r-caixa-cat"><label class="f-lbl" for="r-cat">Categoria</label><select class="f-sel" id="r-cat">${opcoesCategoria('', 'Sem categoria')}</select></div>
     <div id="r-caixa-parc" hidden><div class="duas"><div>${campo('r-atual', 'Parcela deste mês', 'type="number" inputmode="numeric" min="1" value="1"')}</div><div>${campo('r-total', 'De quantas', 'type="number" inputmode="numeric" min="1"')}</div></div></div>
     <div id="r-caixa-fim" class="duas"><div>${campoDia()}</div><div>${campo('r-fim', 'Último mês (opcional)', 'type="month"')}</div></div>
+    <div id="r-caixa-aviso">${campoAviso(avisar)}</div>
     <button class="f-btn" onclick="salvarRecorrente()">Adicionar</button>`, 'r-valor');
 }
 const campoDia = dia => campo('r-dia', 'Dia da cobrança', `type="number" inputmode="numeric" min="1" max="31" placeholder="ex: 10" value="${dia || ''}"`);
@@ -1238,15 +1328,15 @@ async function abrirNovaAssinatura(i) {
 }
 function formularioDoTipo() {
   const t = $('r-tipo').value;
-  $('r-caixa-cat').hidden = t === 'renda'; $('r-caixa-parc').hidden = t !== 'parcelado'; $('r-caixa-fim').hidden = t !== 'fixos';
+  $('r-caixa-cat').hidden = t === 'renda'; $('r-caixa-parc').hidden = t !== 'parcelado'; $('r-caixa-fim').hidden = $('r-caixa-aviso').hidden = t !== 'fixos';
 }
 function salvarRecorrente(id) {
   const valor = lerValor($('r-valor').value), descricao = $('r-desc').value.trim();
   if (valor === null) return erroFolha('Faltou o valor.');
   if (!descricao) return erroFolha('Faltou o nome.');
-  const corpo = { valor, descricao, categoria: $('r-cat') ? $('r-cat').value : '', ...($('r-fim') ? { fim: $('r-fim').value } : {}), ...($('r-dia') ? { dia: $('r-dia').value } : {}) };
+  const corpo = { valor, descricao, categoria: $('r-cat') ? $('r-cat').value : '', ...($('r-fim') ? { fim: $('r-fim').value } : {}), ...($('r-dia') ? { dia: $('r-dia').value } : {}), ...($('r-avisar') ? { avisar: valorSeg('r-avisar') } : {}) };
   if (id) corpo.escopo = $('r-escopo') ? valorSeg('r-escopo') : 'sempre';
-  else { corpo.tipo = $('r-tipo').value; if (corpo.tipo === 'parcelado') { corpo.parcelas = $('r-total').value; corpo.parcelaAtual = $('r-atual').value; delete corpo.fim; } }
+  else { corpo.tipo = $('r-tipo').value; if (corpo.tipo === 'parcelado') { corpo.parcelas = $('r-total').value; corpo.parcelaAtual = $('r-atual').value; delete corpo.fim; } if (corpo.tipo !== 'fixos') delete corpo.avisar; }
   gravar(() => api('/recorrentes' + (id ? '/' + id : ''), id ? 'PATCH' : 'POST', corpo), 'Salvo');
 }
 

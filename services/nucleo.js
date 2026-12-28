@@ -6,6 +6,7 @@
 
 const { q, lerConfig, gravarConfig, cent, real } = require('./db');
 const { analisar } = require('./analise');
+const { contasAPagar, COMECO, SEM_AVISO, PRINCIPAL } = require('./contas');
 const { hojeISO, mesAtual, somarMeses, distanciaMeses, limitesDoMes, diaNoCiclo, nomeCurto, diasEntre } = require('./ciclo');
 const P = require('./previsao');
 
@@ -25,7 +26,7 @@ function linhasRecorrentes(recorrentes, ajustes, mes) {
       nome: r.descricao, descricao: n ? `${r.descricao} ${n}/${r.parcelas}` : r.descricao,
       valor: real(ajuste === undefined ? r.valor_c : ajuste), categoria: r.categoria, ajustado: ajuste !== undefined,
       // Dia em que a cobrança cai. Fica fora de "data", que é só das compras: isto já está na conta do mês.
-      cobrado: r.dia ? diaNoCiclo(r.dia, mes) : null,
+      cobrado: r.dia ? diaNoCiclo(r.dia, mes) : null, avisar: r.avisar,
     };
   });
 }
@@ -55,6 +56,7 @@ async function carregar(mes) {
   return {
     meses, vr,
     transacoes: m => [...linhasRecorrentes(despesas, mapaAjustes, m), ...porMes.get(m)],
+    fixosDe: m => linhasRecorrentes(despesas, mapaAjustes, m),
     rendas: m => linhasRecorrentes(rendas, mapaAjustes, m),
     receita: m => P.arred(P.soma(linhasRecorrentes(rendas, mapaAjustes, m), r => r.valor)),
     meta: (m, padrao) => (metaDe.has(m) ? metaDe.get(m) : padrao),
@@ -138,6 +140,7 @@ async function patrimonio(mes = mesAtual()) {
       item.valor = P.arred((item.valor || 0) + P.soma(vencidas, c => c.valor));
       item.contadas = vencidas.length;
       item.total = extra.total || null;
+      item.recentes = datas.filter(c => c.data < hoje && c.data >= COMECO);
       item.guardado = lerGuardado(extra.guardado, datas, nomes, hoje);
       const { parcelas, chaves, fgts } = item.guardado;
       // O que está guardado cobre as parcelas grandes na ordem em que vencem.
@@ -217,10 +220,10 @@ async function apagarBem(id) { await q('DELETE FROM bens WHERE id = $1', [id]); 
 async function getContextoCompleto() {
   const mes = mesAtual(), hoje = hojeISO();
   const { fim } = limitesDoMes(mes);
-  const [dados, ajustes, planejadas, leituras, plano, bens, notas, daAnalise] = await Promise.all([
+  const [dados, ajustes, planejadas, leituras, plano, bens, notas, daAnalise, daConta] = await Promise.all([
     carregar(mes), lerConfig('ajustes', {}),
     q("SELECT * FROM planejadas WHERE estado = 'aberta' AND mes >= $1 ORDER BY mes, id", [mes]),
-    q('SELECT * FROM vr_saldos ORDER BY data, id'), lerConfig('plano:' + mes), patrimonio(mes), lerNotas(mes), lerConfig('analise', {}),
+    q('SELECT * FROM vr_saldos ORDER BY data, id'), lerConfig('plano:' + mes), patrimonio(mes), lerNotas(mes), lerConfig('analise', {}), lerConfig('contas', {}),
   ]);
   const metaPadrao = ajustes.meta || 0;
   const brutas = dados.transacoes(mes);
@@ -275,6 +278,7 @@ async function getContextoCompleto() {
     plano: acompanharPlano(plano, brutas, hoje, fim, previsao), planejadas: compras,
     ateAqui, aprendizados: notas.desligado ? [] : achados.filter(a => !notas.ocultas.includes(a.chave)).slice(0, 5), notas, bens,
     analise: analisar({ hoje, transacoes: brutas, anteriores: fechados, vr, ocultas: daAnalise.ocultas }),
+    contas: juntarContas({ hoje, mes, dados, bens, estado: daConta }),
     comprasVR: dados.vr.filter(c => c.mes === mes),
   };
 }
@@ -378,6 +382,86 @@ async function mudarNotas({ ocultar, mostrar, desligado }) {
 // ─── Análise ──────────────────────────────────────────────
 
 /** { ocultar: chave } tira uma sugestão da análise, { mostrar: chave } devolve uma e { tudo: true } devolve todas. */
+// ─── Contas a pagar ───────────────────────────────────────
+
+function juntarContas({ hoje, mes, dados, bens, estado }) {
+  return contasAPagar({
+    hoje, mes, pagas: estado.pagas, valores: estado.valores, cartoes: estado.cartoes, fixosDe: dados.fixosDe,
+    // Fora da fatura fica o que se paga por fora; provisionado também, porque a compra dele já é outra linha.
+    gastoNoCartao: m => (dados.meses.includes(m) ? P.arred(P.soma(dados.transacoes(m).filter(t => !t.avisar && t.secao !== 'provisionados'), t => t.valor)) : null),
+    parcelas: bens.flatMap(b => [...(b.recentes || []), ...(b.proximos || [])].map(c => ({
+      chave: `parcela:${b.id}:${c.data}:${c.nome}`, nome: `${b.nome}, ${/^parcela/i.test(c.nome) ? '' : 'parcela '}${c.nome.toLowerCase()}`, vence: c.data, valor: c.valor,
+    }))),
+  });
+}
+async function contasAgora() {
+  const mes = mesAtual(), [dados, bens, estado] = await Promise.all([carregar(mes), patrimonio(mes), lerConfig('contas', {})]);
+  return { estado: { pagas: {}, valores: {}, cartoes: [], ...estado }, contas: juntarContas({ hoje: hojeISO(), mes, dados, bens, estado }) };
+}
+
+/** Confirma um pagamento ou só corrige o valor. O que foi pago vira o valor do fixo naquele mês. */
+async function pagarConta({ chave, valor, corrigir }) {
+  const { estado, contas } = await contasAgora();
+  const c = [...contas.avisos, ...contas.proximas].find(x => x.chave === chave);
+  if (!c) return { ok: false, erro: 'Essa conta já foi paga ou não existe mais.' };
+  const v = valor === '' || valor == null ? c.valor : Number(valor);
+  if (v !== null && !(Number.isFinite(v) && v >= 0)) return { ok: false, erro: 'Valor inválido.' };
+  const paga = { em: hojeISO(), valor: v };
+  if (v !== null && v !== c.valor) {
+    if (c.recorrenteId) {
+      const [antes] = await q('SELECT valor_c FROM recorrentes_mes WHERE recorrente_id = $1 AND mes = $2', [c.recorrenteId, c.mes]);
+      paga.antes = antes ? antes.valor_c : null;
+      await q('INSERT INTO recorrentes_mes (recorrente_id, mes, valor_c) VALUES ($1, $2, $3) ON CONFLICT (recorrente_id, mes) DO UPDATE SET valor_c = $3', [c.recorrenteId, c.mes, cent(v)]);
+    } else {
+      paga.antes = chave in estado.valores ? estado.valores[chave] : null;
+      estado.valores[chave] = v;
+    }
+  }
+  if (!corrigir) estado.pagas[chave] = paga;
+  await gravarConfig('contas', estado);
+  return { ok: true };
+}
+async function desfazerConta({ chave }) {
+  const { estado } = await contasAgora(), paga = estado.pagas[chave];
+  if (!paga) return { ok: false, erro: 'Essa conta não está paga.' };
+  if (paga.antes !== undefined) {
+    const [, id, mes] = chave.split(':');
+    if (!chave.startsWith('fixo:')) { if (paga.antes === null) delete estado.valores[chave]; else estado.valores[chave] = paga.antes; }
+    else if (paga.antes === null) await q('DELETE FROM recorrentes_mes WHERE recorrente_id = $1 AND mes = $2', [id, mes]);
+    else await q('UPDATE recorrentes_mes SET valor_c = $3 WHERE recorrente_id = $1 AND mes = $2', [id, mes, paga.antes]);
+  }
+  delete estado.pagas[chave];
+  await gravarConfig('contas', estado);
+  return { ok: true };
+}
+/** Cadastra, muda ou tira um cartão da lista de faturas. O principal só muda de nome: o dia dele é o do ciclo. */
+async function salvarCartao({ id, nome, dia, tirar }) {
+  const { estado } = await contasAgora(), limpo = String(nome || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  const outros = estado.cartoes.filter(c => c.id !== id), antes = estado.cartoes.find(c => c.id === id), n = Number(dia);
+  if (id && !antes && id !== PRINCIPAL.id) return { ok: false, erro: 'Cartão não encontrado.' };
+  if (tirar) {
+    if (id === PRINCIPAL.id) return { ok: false, erro: 'Esse é o cartão do mês e não sai da lista.' };
+    estado.cartoes = outros;
+  } else {
+    if (!limpo) return { ok: false, erro: 'Faltou o nome.' };
+    if (id !== PRINCIPAL.id && !(Number.isInteger(n) && n >= 1 && n <= 31)) return { ok: false, erro: 'O dia vai de 1 a 31.' };
+    estado.cartoes = id === PRINCIPAL.id ? [{ id, nome: limpo }, ...outros]
+      : antes ? estado.cartoes.map(c => (c === antes ? { ...c, nome: limpo, dia: n } : c))
+        : [...estado.cartoes, { id: 'c' + Date.now().toString(36), nome: limpo, dia: n, desde: hojeISO() }];
+  }
+  await gravarConfig('contas', estado);
+  return { ok: true };
+}
+// Mudar o valor "daqui para frente" troca o item por outro: o que já foi pago vai junto.
+async function passarPagas(de, para, mes) {
+  const estado = await lerConfig('contas', {});
+  Object.entries(estado.pagas || {}).forEach(([chave, paga]) => {
+    const [tipo, id, m] = chave.split(':');
+    if (tipo === 'fixo' && Number(id) === de && m >= mes) { delete estado.pagas[chave]; estado.pagas[`fixo:${para}:${m}`] = { em: paga.em, valor: paga.valor }; }
+  });
+  await gravarConfig('contas', estado);
+}
+
 async function mudarAnalise({ ocultar, mostrar, tudo }) {
   let { ocultas = [] } = await lerConfig('analise', {});
   if (tudo === true) ocultas = [];
@@ -435,7 +519,7 @@ async function listarRecorrentes(mes = mesAtual()) {
     id: r.id, tipo: r.tipo, descricao: r.descricao, valor: real(r.valor_c), categoria: r.categoria, inicio: r.inicio, fim: r.fim,
     parcela: r.inicio <= mes ? parcelaNoMes(r, mes) : null, parcelas: r.parcelas,
     valorNoMes: ajuste.has(r.id) ? real(ajuste.get(r.id)) : null, futuro: r.inicio > mes,
-    dia: r.dia, cobrado: r.dia ? diaNoCiclo(r.dia, r.inicio > mes ? r.inicio : mes) : null, cancelar: r.cancelar,
+    dia: r.dia, cobrado: r.dia ? diaNoCiclo(r.dia, r.inicio > mes ? r.inicio : mes) : null, cancelar: r.cancelar, avisar: !r.avisar ? 'fatura' : r.avisar === SEM_AVISO ? 'sem' : 'aviso',
   }));
 }
 
@@ -446,7 +530,9 @@ const TIPOS = ['fixos', 'assinaturas', 'provisionados', 'parcelado', 'renda'];
  * outro, para os meses já fechados não mudarem. escopo "mes" vale só para um mês: o atual ou o
  * que vier em "mes", inclusive um já fechado (corrigir a receita de um mês passado, por exemplo).
  */
-async function salvarRecorrente({ id, tipo, descricao, valor, categoria, inicio, fim, dia, escopo, mes: mesPedido, parcelas, parcelaAtual }) {
+// Como o item é pago: 'aviso' (na mão, com lembrete), 'sem' (por fora, sem lembrete) ou 'fatura' (cai no cartão).
+const comoAvisar = como => (como === 'aviso' ? hojeISO() : como === SEM_AVISO ? SEM_AVISO : null);
+async function salvarRecorrente({ id, tipo, descricao, valor, categoria, inicio, fim, dia, avisar, escopo, mes: mesPedido, parcelas, parcelaAtual }) {
   const mes = mesAtual(), v = Number(valor);
   if (!Number.isFinite(v) || v < 0) return { ok: false, erro: 'Valor inválido.' };
   const nome = String(descricao || '').replace(/\s+/g, ' ').trim().slice(0, 60);
@@ -461,7 +547,10 @@ async function salvarRecorrente({ id, tipo, descricao, valor, categoria, inicio,
   if (id) {
     const [r] = await q('SELECT * FROM recorrentes WHERE id = $1', [id]);
     if (!r) return { ok: false, erro: 'Item não encontrado.' };
-    if (dia !== undefined) { await q('UPDATE recorrentes SET dia = $2 WHERE id = $1', [id, noDia]); r.dia = noDia; }
+    // O aviso vale de hoje em diante: ligar depois do vencimento não cobra o mês que já passou.
+    if (avisar !== undefined) r.avisar = avisar === 'aviso' && r.avisar && r.avisar !== SEM_AVISO && r.dia ? r.avisar : comoAvisar(avisar);
+    if (dia !== undefined) r.dia = noDia;
+    await q('UPDATE recorrentes SET dia = $2, avisar = $3 WHERE id = $1', [id, r.dia, r.avisar]);
     if (escopo === 'mes') {
       const alvo = mesPedido || mes;
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(alvo) || !valeNoMes(r, alvo)) return { ok: false, erro: 'Esse item não vale nesse mês.' };
@@ -472,8 +561,9 @@ async function salvarRecorrente({ id, tipo, descricao, valor, categoria, inicio,
     const novoFim = r.parcelas ? r.fim : fim === undefined ? r.fim : ultimo;
     if (r.inicio < mes && cent(v) !== r.valor_c) {
       await q('UPDATE recorrentes SET fim = $2 WHERE id = $1', [id, somarMeses(mes, -1)]);
-      await q(`INSERT INTO recorrentes (tipo, descricao, valor_c, categoria, inicio, fim, parcela_inicial, parcelas, dia, cancelar) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-        [r.tipo, nome || r.descricao, cent(v), cat || r.categoria, mes, novoFim, parcelaNoMes(r, mes), r.parcelas, r.dia, r.cancelar]);
+      const [novo] = await q(`INSERT INTO recorrentes (tipo, descricao, valor_c, categoria, inicio, fim, parcela_inicial, parcelas, dia, cancelar, avisar) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+        [r.tipo, nome || r.descricao, cent(v), cat || r.categoria, mes, novoFim, parcelaNoMes(r, mes), r.parcelas, r.dia, r.cancelar, r.avisar]);
+      if (r.avisar) await passarPagas(r.id, novo.id, mes);
     } else {
       await q('UPDATE recorrentes SET descricao = $2, valor_c = $3, categoria = $4, fim = $5 WHERE id = $1', [id, nome || r.descricao, cent(v), cat || r.categoria, novoFim]);
       await q('DELETE FROM recorrentes_mes WHERE recorrente_id = $1 AND mes = $2', [id, mes]);
@@ -489,8 +579,8 @@ async function salvarRecorrente({ id, tipo, descricao, valor, categoria, inicio,
   const total = Number(parcelas) || null, atual = Number(parcelaAtual) || 1;
   if (tipo === 'parcelado' && (!Number.isInteger(total) || total < 1 || total > 420 || atual > total)) return { ok: false, erro: 'Confira o número de parcelas.' };
   const n = tipo === 'parcelado' ? total : null;
-  await q('INSERT INTO recorrentes (tipo, descricao, valor_c, categoria, inicio, fim, parcela_inicial, parcelas, dia) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
-    [tipo, nome, cent(v), cat, n ? mes : primeiro, n ? somarMeses(mes, n - atual) : ultimo, n ? atual : null, n, noDia]);
+  await q('INSERT INTO recorrentes (tipo, descricao, valor_c, categoria, inicio, fim, parcela_inicial, parcelas, dia, avisar) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
+    [tipo, nome, cent(v), cat, n ? mes : primeiro, n ? somarMeses(mes, n - atual) : ultimo, n ? atual : null, n, noDia, comoAvisar(avisar)]);
   return { ok: true };
 }
 
@@ -548,6 +638,6 @@ async function estadoCarteira() {
 
 module.exports = {
   getContextoCompleto, transacoesDoMes, mesDoBanco, patrimonio, salvarBem, guardarPara, apagarBem,
-  aplicarPlano, desfazerPlano, criarPlanejada, mudarPlanejada, informarSaldoVR, mudarVR, mudarNotas, mudarAnalise,
+  aplicarPlano, desfazerPlano, criarPlanejada, mudarPlanejada, informarSaldoVR, mudarVR, mudarNotas, mudarAnalise, pagarConta, desfazerConta, salvarCartao,
   listarRecorrentes, salvarRecorrente, encerrarRecorrente, marcarCancelar, getMetas, setMeta, deleteMeta, anotarCarteira, estadoCarteira,
 };
