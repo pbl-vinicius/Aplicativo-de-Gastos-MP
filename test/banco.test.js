@@ -351,6 +351,34 @@ test('a análise sugere, esconde o que não serve e mostra de novo', async () =>
   await db.q("DELETE FROM recorrentes WHERE descricao = 'Zyx'");
 });
 
+test('sugestão marcada vira compromisso, é concluída e pode voltar', async () => {
+  await db.gravarConfig('analise', {});
+  for (const descricao of ['iCloud Ana', 'iCloud Beto', 'Zyx']) await pedir('POST', '/recorrentes', { tipo: 'assinaturas', descricao, valor: 20, categoria: '' });
+  const analise = async () => (await painel()).analise, mudar = c => pedir('POST', '/analise', c), chave = 'troca:icloud';
+  const total = (await analise()).total;
+  await mudar({ fazer: chave });
+  let a = await analise();
+  assert.deepStrictEqual([a.fazer.map(i => i.chave), a.trocar.some(i => i.chave === chave), a.total], [[chave], false, total]);
+  assert.strictEqual((await mudar({ fazer: chave })).status, 400);
+  await mudar({ feito: chave, economia: 12 });
+  a = await analise();
+  assert.deepStrictEqual([a.fazer, a.feitas.map(i => [i.chave, i.economia])], [[], [[chave, 12]]]);
+  await mudar({ refazer: chave });
+  await mudar({ desistir: chave });
+  assert.ok((await analise()).trocar.some(i => i.chave === chave));
+
+  // Assinatura para tirar usa a mesma lista de cancelar que já existia.
+  const zyx = (await pedir('GET', '/recorrentes')).itens.find(r => r.descricao === 'Zyx');
+  await pedir('POST', `/recorrentes/${zyx.id}/cancelar`, { cancelar: true });
+  assert.deepStrictEqual((await analise()).fazer.map(i => i.titulo), ['Zyx']);
+  await pedir('DELETE', '/recorrentes/' + zyx.id);
+  a = await analise();
+  assert.deepStrictEqual([a.fazer, a.tirar.some(i => i.nome === 'Zyx'), a.feitas.map(i => i.titulo)], [[], false, ['Zyx']]);
+  await mudar({ refazer: 'cancelar:' + zyx.id });
+  assert.deepStrictEqual((await analise()).feitas, []);
+  await db.q("DELETE FROM recorrentes WHERE descricao LIKE 'iCloud %'");
+});
+
 test('conta a pagar: avisa, só sai com a confirmação e acompanha o valor pago', async () => {
   await pedir('POST', '/recorrentes', { tipo: 'fixos', descricao: 'Zluz', valor: 200, categoria: '', dia: 11, avisar: 'aviso' });
   const contas = async () => (await painel()).contas, item = async () => (await pedir('GET', '/recorrentes')).itens.find(x => x.descricao === 'Zluz');

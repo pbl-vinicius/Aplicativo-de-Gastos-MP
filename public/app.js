@@ -551,48 +551,95 @@ function renderLista() {
 // ── Análise ──────────────────────────────────────────────────
 // Onde dá para economizar: o que cortar, tirar ou trocar, o que pede atenção e o que fazer de outro jeito.
 const PARTES_DA_ANALISE = [['cortar', 'Cortar no dia a dia', 'pago'], ['trocar', 'Trocar assinaturas', 'guardado'], ['tirar', 'Tirar assinaturas', 'meio-termo']];
-const somaDaAnalise = parte => dados.analise[parte].reduce((s, i) => s + i.economia, 0);
+const economiaDe = itens => itens.reduce((s, i) => s + (i.economia || 0), 0);
+// Marcar como "vou fazer" muda a sugestão de lugar, não o quanto dá para economizar.
+const somaDaAnalise = parte => economiaDe([...dados.analise[parte], ...dados.analise.fazer.filter(i => i.parte === parte)]);
 function cartaoDaAnalise() {
-  const a = dados.analise, maiores = [...a.cortar, ...a.trocar, ...a.tirar].sort((x, y) => y.economia - x.economia).slice(0, 3);
-  if (!maiores.length) return '';
+  const a = dados.analise, maiores = [...a.cortar, ...a.trocar, ...a.tirar].sort((x, y) => y.economia - x.economia).slice(0, 3), meu = economiaDe(a.fazer);
+  if (!maiores.length && !a.fazer.length) return '';
   return `<button class="cartao analise" onclick="openSub('analise','Análise')">
     <span class="bloco-t">Onde economizar${SETA}</span>
     <span class="analise-v">até ${brl0(a.total)}<small> por mês</small></span>
     ${barraDaAnalise()}
-    <span class="analise-s">${maiores.length > 1 ? 'Os maiores' : 'O maior'}: ${esc(emLista(maiores.map(i => i.titulo)))}</span></button>`;
+    <span class="analise-s">${a.fazer.length ? `Vocês marcaram ${plural(a.fazer.length, 'coisa', 'coisas')} para fazer${meu ? `, ${brl0(meu)} por mês` : ''}` : `${maiores.length > 1 ? 'Os maiores' : 'O maior'}: ${esc(emLista(maiores.map(i => i.titulo)))}`}</span></button>`;
 }
 const juntos = texto => esc(texto).replace(/R\$ /g, 'R$\u00a0'); // o valor não se separa do R$ na quebra de linha
 const emLista = l => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l.at(-1)}`);
 const barraDaAnalise = () => `<span class="partes fina" role="img" aria-label="${PARTES_DA_ANALISE.map(([p, nome]) => `${nome}: ${brl0(somaDaAnalise(p))}`).join(', ')}">${PARTES_DA_ANALISE.map(([p, , cor]) => (somaDaAnalise(p) > 0 ? `<i class="${cor}" style="flex-grow:${somaDaAnalise(p) / dados.analise.total}"></i>` : '')).join('')}</span>`;
 function renderAnalise() {
-  const a = dados.analise, cara = i => (i.nome ? rosto(i.nome) : i.icone || aparencia(i.categoria));
-  const itens = parte => a[parte].map((i, n) => linha({ cara: i.nome && i.categoria && !servicoDe(i.nome) ? aparencia(i.categoria) : cara(i), nome: esc(maiuscula(i.titulo)), sub: juntos(i.sub), solto: true, valor: i.economia || i.valor ? brl0(i.economia || i.valor) : '', acao: `abrirDica('${parte}', ${n})` })).join('');
-  const parte = (id, titulo) => (a[id].length ? bloco(titulo, itens(id), a[id][0].economia ? aoLado(brl0(somaDaAnalise(id)) + ' por mês') : '') : '');
+  const a = dados.analise, cara = i => (i.nome && i.categoria && !servicoDe(i.nome) ? aparencia(i.categoria) : i.nome ? rosto(i.nome) : i.icone || aparencia(i.categoria));
+  const itens = parte => a[parte].map((i, n) => linha({ cara: cara(i), nome: esc(maiuscula(i.titulo)), sub: juntos(i.sub), solto: true, valor: i.economia || i.valor ? brl0(i.economia || i.valor) : '', acao: `abrirDica('${parte}', ${n})` })).join('');
+  const parte = (id, titulo) => (a[id].length ? bloco(titulo, itens(id), a[id][0].economia ? aoLado(brl0(economiaDe(a[id])) + ' por mês') : '') : '');
+  // O círculo é o que a pessoa conclui. O corte não se conclui: o app acompanha o gasto do mês.
+  const daLista = (itens, sub, acao, cheio = '') => itens.map(i => linha({ cara: i.parte === 'cortar' ? cara(i) : `<i class="feito${cheio}">${cheio ? ic('check') : ''}</i>`, nome: esc(maiuscula(i.titulo)), sub: juntos(sub(i)), solto: true, valor: i.economia ? brl0(i.economia) : '', acao: `${acao}('${esc(i.chave)}')` })).join('');
+  const porMes = l => (economiaDe(l) ? aoLado(brl0(economiaDe(l)) + ' por mês') : '');
   $('analise-body').innerHTML = `
     ${capa(heroi('Dá para economizar até', brl0(a.total), a.base ? `por mês, comparado com ${nomeMes(a.base)}` : 'por mês') + `<div class="dentro da-analise">${barraDaAnalise()}${PARTES_DA_ANALISE.filter(([p]) => somaDaAnalise(p) > 0).map(([p, nome, cor]) => conta(`<i class="cor ${cor}"></i>${nome}`, brl0(somaDaAnalise(p)))).join('')}</div>`)}
     <div>
+      ${a.fazer.length ? bloco('Vou fazer', daLista([...a.fazer].sort((x, y) => (x.parte === 'cortar') - (y.parte === 'cortar')), i => (i.parte === 'cortar' ? andamento(i) : i.sub), 'abrirPromessa'), porMes(a.fazer)) : ''}
       ${parte('cortar', 'Dá para cortar')}
       ${parte('tirar', 'Assinaturas para tirar')}
       ${parte('atencao', 'Onde ter atenção')}
       ${parte('trocar', 'Troque de assinatura')}
       ${parte('habitos', 'Faça de outro jeito')}
+      ${a.feitas.length ? bloco('Já fiz', daLista([...a.feitas].reverse(), i => 'em ' + dm(i.feitaEm), 'abrirFeita', ' ok'), porMes(a.feitas)) : ''}
       ${a.ocultas ? `<div class="fora"><button class="f-btn sec-b" onclick="mudarAnalise({ tudo: true }, 'Tudo de volta')">Mostrar ${plural(a.ocultas, 'sugestão oculta', 'sugestões ocultas')}</button></div>` : ''}
       <p class="texto-c">A análise se refaz sozinha a cada gasto lançado${a.base ? `. Os hábitos vêm de ${nomeMes(a.base)}, o último mês fechado` : ''}. Os preços das trocas são de ${dm(a.precosDe)}.</p>
     </div>`;
 }
 const mudarAnalise = (corpo, msg, volta) => gravar(() => api('/analise', 'POST', corpo), msg, volta && (() => api('/analise', 'POST', volta)));
+const andamento = i => `${brl0(i.gasto)} de ${brl0(i.teto)} em ${nomeMes(dados.mesChave)}`;
+const tituloDaDica = (i, sub) => `<span class="marca">${i.nome ? rosto(i.nome, 'g') : ''}<span>${esc(maiuscula(i.titulo))}${sub ? `<small>${juntos(maiuscula(sub))}</small>` : ''}</span></span>`;
+const fonteDaDica = (i, classe) => (i.link ? `<a class="f-btn${classe}" href="${esc(i.link)}" target="_blank" rel="noopener">Ver de onde veio o preço</a>` : '');
+const quantoEconomiza = i => (i.economia ? `Economiza ${brl0(i.economia)} por mês${i.parte === 'cortar' ? '' : `, ${brl0(i.economia * 12)} por ano`}` : i.sub);
 function abrirDica(parte, n) {
-  const i = dados.analise[parte][n], r = i.assinaturas && i.assinaturas.length === 1 ? recorrentes.find(x => x.id === i.assinaturas[0]) : null;
-  const fica = parte === 'tirar' && !(r && r.cancelar);
-  const porMes = i.economia ? `Economiza ${brl0(i.economia)} por mês${parte === 'cortar' ? '' : `, ${brl0(i.economia * 12)} por ano`}` : i.sub;
-  const acao = parte === 'tirar' && r ? (r.cancelar ? ['Já está na lista de cancelar', "fecharFolha();abrirParte('assinaturas')"] : ['Pôr na lista de cancelar', `marcarCancelar(${r.id}, true)`])
-    : parte === 'cortar' && i.media ? [`Pôr um limite de ${brl0(i.media)}`, `abrirLimite(dados.analise.cortar[${n}].categoria, ${Math.round(i.media)})`]
-      : i.chave.startsWith('atencao:fora') || i.chave.startsWith('atencao:reajuste') ? ['Ver as assinaturas', "fecharFolha();abrirParte('assinaturas')"] : null;
-  abrirFolha('', `<span class="marca">${i.nome ? rosto(i.nome, 'g') : ''}<span>${esc(maiuscula(i.titulo))}<small>${esc(maiuscula(porMes))}</small></span></span>`, `
+  const i = { ...dados.analise[parte][n], parte }, r = i.assinaturas && i.assinaturas.length === 1 ? recorrentes.find(x => x.id === i.assinaturas[0]) : null, tirar = parte === 'tirar' && r;
+  const outra = parte === 'cortar' && i.media ? [`Pôr um limite de ${brl0(i.media)}`, `abrirLimite(dados.analise.cortar[${n}].categoria, ${Math.round(i.media)})`]
+    : i.chave.startsWith('atencao:fora') || i.chave.startsWith('atencao:reajuste') ? ['Ver as assinaturas', "fecharFolha();abrirParte('assinaturas')"] : null;
+  abrirFolha('', tituloDaDica(i, quantoEconomiza(i)), `
     ${i.detalhe ? `<p class="nota">${juntos(i.detalhe)}</p>` : ''}
-    ${acao ? `<button class="f-btn" onclick="${acao[1]}">${acao[0]}</button>` : ''}
-    ${i.link ? `<a class="f-btn${acao ? ' sec-b' : ''}" href="${esc(i.link)}" target="_blank" rel="noopener">Ver de onde veio o preço</a>` : ''}
-    <button class="rem" onclick="mudarAnalise({ ocultar: dados.analise['${parte}'][${n}].chave }, '${fica ? 'Mantida, não sugiro mais' : 'Sugestão escondida'}', { mostrar: dados.analise['${parte}'][${n}].chave })">${fica ? 'Vou manter' : 'Esconder esta sugestão'}</button>`);
+    ${tirar ? `<button class="f-btn" onclick="marcarCancelar(${r.id}, true)">Pôr na lista de cancelar</button>` : `<button class="f-btn" onclick="mudarAnalise({ fazer: '${esc(i.chave)}' }, 'Foi para Vou fazer', { desistir: '${esc(i.chave)}' })">Vou fazer</button>`}
+    ${outra ? `<button class="f-btn sec-b" onclick="${outra[1]}">${outra[0]}</button>` : ''}
+    ${fonteDaDica(i, ' sec-b')}
+    <button class="rem" onclick="mudarAnalise({ ocultar: '${esc(i.chave)}' }, '${tirar ? 'Mantida, não sugiro mais' : 'Sugestão escondida'}', { mostrar: '${esc(i.chave)}' })">${tirar ? 'Vou manter' : 'Esconder esta sugestão'}</button>`);
+}
+// Uma sugestão que já está em "Vou fazer".
+function abrirPromessa(chave) {
+  const i = dados.analise.fazer.find(x => x.chave === chave), sair = `<button class="rem" onclick="mudarAnalise({ desistir: '${esc(chave)}' }, 'Saiu da lista', { fazer: '${esc(chave)}' })">Não vou mais fazer</button>`;
+  if (i.recorrenteId) return abrirAssinatura(recorrentes.find(r => r.id === i.recorrenteId));
+  if (i.parte === 'cortar') return abrirFolha('', tituloDaDica(i, andamento(i)), `
+    <div class="nota">${medidor(i.gasto / i.teto * 100, i.gasto > i.teto ? 'ruim' : '')}</div>
+    <p class="nota">${i.gasto > i.teto ? `Passou ${brl0(i.gasto - i.teto)} do combinado.` : `Ainda cabem ${brl0(i.teto - i.gasto)} até ${dm(dados.cicloFim)}.`} O app acompanha sozinho, sem viagem nem festa.</p>
+    ${i.media ? `<button class="f-btn" onclick="abrirLimite('${esc(i.categoria)}', ${Math.round(i.media)})">Pôr um limite de ${brl0(i.media)}</button>` : ''}${sair}`);
+  const troca = i.parte === 'trocar' && (i.assinaturas || []).some(id => recorrentes.some(r => r.id === id));
+  abrirFolha('', tituloDaDica(i, quantoEconomiza(i)), `
+    ${i.detalhe ? `<p class="nota">${juntos(i.detalhe)}</p>` : ''}
+    <button class="f-btn" onclick="${troca ? `abrirTroca('${esc(chave)}')` : `mudarAnalise({ feito: '${esc(chave)}' }, 'Feito', { refazer: '${esc(chave)}' })`}">Já fiz</button>
+    ${fonteDaDica(i, ' sec-b')}${sair}`);
+}
+// Trocou de plano ou de serviço: o mês só melhora se o valor novo entrar na lista.
+function abrirTroca(chave) {
+  const i = dados.analise.fazer.find(x => x.chave === chave), itens = i.assinaturas.map(id => recorrentes.find(r => r.id === id)).filter(Boolean);
+  abrirFolha(esc(i.titulo), 'Quanto ficou por mês?', `
+    ${itens.map(r => campo('tr-' + r.id, esc(maiuscula(r.descricao)), `inputmode="decimal" placeholder="R$ 0" value="${paraCampo(r.valor)}"`)).join('')}
+    <p class="nota">Coloque o valor novo. Com zero, a assinatura sai da lista.</p>
+    <button class="f-btn" onclick="salvarTroca('${esc(chave)}')">Salvar</button>`);
+}
+function salvarTroca(chave) {
+  const itens = dados.analise.fazer.find(x => x.chave === chave).assinaturas.map(id => recorrentes.find(r => r.id === id)).filter(Boolean).map(r => ({ r, valor: lerValor($('tr-' + r.id).value) }));
+  if (itens.some(x => x.valor === null)) return erroFolha('Faltou um valor. Use zero para a que saiu.');
+  gravar(async () => {
+    for (const { r, valor } of itens) {
+      if (valor === 0) await api('/recorrentes/' + r.id, 'DELETE');
+      else if (valor !== r.valor) await api('/recorrentes/' + r.id, 'PATCH', { valor, descricao: r.descricao, categoria: r.categoria, escopo: 'sempre' });
+    }
+    await api('/analise', 'POST', { feito: chave, economia: Math.round(itens.reduce((s, x) => s + x.r.valor - x.valor, 0) * 100) / 100 });
+  }, 'Feito, o valor novo já está na lista');
+}
+function abrirFeita(chave) {
+  const i = dados.analise.feitas.find(x => x.chave === chave);
+  abrirFolha('Feito em ' + dm(i.feitaEm), tituloDaDica(i, i.economia ? quantoEconomiza(i) : ''), `
+    <button class="rem" onclick="mudarAnalise({ refazer: '${esc(chave)}' }, '${i.recorrenteId ? 'Saiu do registro' : 'Voltou para Vou fazer'}')">${i.recorrenteId ? 'Tirar do registro' : 'Ainda não fiz'}</button>`);
 }
 
 // ── Limites por categoria ────────────────────────────────────

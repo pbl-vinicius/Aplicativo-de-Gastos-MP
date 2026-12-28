@@ -22,11 +22,16 @@ const ENCARGO = /encargo|juros|multa|rotativo|atraso/i;
  * transacoes: as linhas do mês, com fixos e assinaturas; anteriores: [{ mes, transacoes }] fechados, do mais antigo ao mais novo.
  * Devolve listas de { chave, titulo, sub, detalhe, economia ou valor }. Só "cortar", "tirar" e "trocar" entram no
  * total: cada real aparece em um lugar só.
+ *
+ * fazer: sugestões que a pessoa disse que vai seguir, como estavam no dia. Saem das listas e vão para "fazer", junto
+ * com as assinaturas marcadas para cancelar. feitas: as que ela já concluiu, que não voltam a ser sugeridas.
  */
-function analisar({ hoje, transacoes, anteriores = [], vr = null, ocultas = [] }) {
+function analisar({ hoje, transacoes, anteriores = [], vr = null, ocultas = [], fazer = [], feitas = [] }) {
   const recentes = anteriores.slice(-3), ultimo = recentes[recentes.length - 1];
   const fixas = transacoes.filter(t => ['fixos', 'assinaturas'].includes(t.secao) && t.valor > 0);
-  const assinaturas = fixas.filter(t => t.secao === 'assinaturas').map(t => ({ id: t.recorrenteId, nome: t.nome || t.descricao, valor: t.valor }));
+  // A que já foi cancelada pode ainda ter a última cobrança neste mês, e a marcada para cancelar já está decidida.
+  const cancelando = fixas.filter(t => t.secao === 'assinaturas' && t.cancelar);
+  const assinaturas = fixas.filter(t => t.secao === 'assinaturas' && !t.cancelar && !t.acaba).map(t => ({ id: t.recorrenteId, nome: t.nome || t.descricao, valor: t.valor }));
   const { trocar, tirar, reajustes } = olharAssinaturas(assinaturas);
   const cortar = [], atencao = [], habitos = [];
   if (ultimo) {
@@ -37,7 +42,7 @@ function analisar({ hoje, transacoes, anteriores = [], vr = null, ocultas = [] }
 
     // ── Dá para cortar ──
     const vagas = olhar(compras.filter(t => ESTACIONAR.test(t.descricao)), 5);
-    if (vagas && vagas.v >= 80) cortar.push({ chave: 'cortar:estacionamento', icone: 'car-profile', titulo: 'Estacionamento', sub: `${vezes(vagas.n)} ${em}, ${fmt0(vagas.v)}`, economia: arred(vagas.v / 2), detalhe: `Foram ${vezes(vagas.n)} ${em}, perto de ${fmt0(vagas.v / vagas.n)} em cada uma. A conta aqui é cortar metade: juntar as idas ao shopping num dia só ou ir de aplicativo quando for rápido.` });
+    if (vagas && vagas.v >= 80) cortar.push({ chave: 'cortar:estacionamento', icone: 'car-profile', titulo: 'Estacionamento', sub: `${vezes(vagas.n)} ${em}, ${fmt0(vagas.v)}`, economia: arred(vagas.v / 2), teto: arred(vagas.v / 2), detalhe: `Foram ${vezes(vagas.n)} ${em}, perto de ${fmt0(vagas.v / vagas.n)} em cada uma. A conta aqui é cortar metade: juntar as idas ao shopping num dia só ou ir de aplicativo quando for rápido.` });
     // Nos meses que vieram da planilha há compras sem data no meio dos fixos. Sem elas a média ficaria baixa demais.
     const chamar = t => String(t.nome || t.descricao).toLowerCase(), mesesDe = {};
     anteriores.forEach(m => new Set(m.transacoes.filter(t => t.secao !== 'lancado').map(chamar)).forEach(n => { mesesDe[n] = (mesesDe[n] || 0) + 1; }));
@@ -49,7 +54,7 @@ function analisar({ hoje, transacoes, anteriores = [], vr = null, ocultas = [] }
       const media = soma(meses, m => m[c] || 0) / meses.length;
       if (v - media < 60 || v < media * 1.15) return;
       const nome = c.replace(/ \(.*\)$/, '');
-      cortar.push({ chave: 'cortar:' + c, categoria: c, titulo: nome, media: arred(media), sub: `${fmt0(v)} ${em}, média de ${fmt0(media)}`, economia: arred(v - media), detalhe: `${nome} levou ${fmt0(v)} ${em}. A média dos últimos ${meses.length} meses é ${fmt0(media)}. Voltar para a média já economiza ${fmt0(v - media)}. Viagem e festa ficaram fora da conta.` });
+      cortar.push({ chave: 'cortar:' + c, categoria: c, titulo: nome, media: arred(media), teto: arred(media), sub: `${fmt0(v)} ${em}, média de ${fmt0(media)}`, economia: arred(v - media), detalhe: `${nome} levou ${fmt0(v)} ${em}. A média dos últimos ${meses.length} meses é ${fmt0(media)}. Voltar para a média já economiza ${fmt0(v - media)}. Viagem e festa ficaram fora da conta.` });
     });
 
     // ── Onde ter atenção ──
@@ -92,11 +97,23 @@ function analisar({ hoje, transacoes, anteriores = [], vr = null, ocultas = [] }
     detalhe: r.detalhe,
   }));
 
+  const partes = { cortar, tirar, atencao, trocar, habitos }, vivas = {};
+  Object.entries(partes).forEach(([parte, l]) => l.forEach(i => { vivas[i.chave] = { ...i, parte }; }));
+  // O corte prometido fica com o alvo do dia em que foi marcado, e o gasto do mês mostra como está indo.
+  const gastoDe = i => arred(soma(transacoes.filter(t => doDiaADia(t) && !t.evento && t.valor > 0 && (i.categoria ? categoriaDe(t) === i.categoria && !ESTACIONAR.test(t.descricao) : ESTACIONAR.test(t.descricao))), t => t.valor));
+  const lista = [
+    ...cancelando.map(t => ({ chave: 'cancelar:' + t.recorrenteId, parte: 'tirar', recorrenteId: t.recorrenteId, nome: t.nome || t.descricao, titulo: t.nome || t.descricao, sub: 'cancelar no site ou no app deles', economia: t.valor })),
+    ...fazer.map(f => (f.parte === 'cortar' ? { ...f, gasto: gastoDe(f) } : { ...f, ...vivas[f.chave] })),
+  ];
+
   let escondidas = 0;
-  const visiveis = l => l.filter(i => !ocultas.includes(i.chave) || !++escondidas), maior = campo => (a, b) => b[campo] - a[campo];
+  const decididas = new Set([...fazer, ...feitas].map(i => i.chave));
+  const visiveis = l => l.filter(i => decididas.has(i.chave) || !ocultas.includes(i.chave) || !++escondidas), maior = campo => (a, b) => b[campo] - a[campo];
   const r = { cortar: visiveis(cortar).sort(maior('economia')).slice(0, 5), tirar: visiveis(tirar).sort(maior('economia')), atencao: visiveis(atencao).sort(maior('valor')).slice(0, 6), trocar: visiveis(trocar).sort(maior('economia')), habitos: visiveis(habitos) };
-  const total = arred(soma([...r.cortar, ...r.tirar, ...r.trocar], i => i.economia));
-  return { ...r, total, base: ultimo ? ultimo.mes : null, precosDe: PRECOS_DE, ocultas: escondidas };
+  // Só depois de limitar o tamanho: marcar uma não pode puxar outra para o lugar e aumentar o total.
+  Object.keys(r).forEach(k => { r[k] = r[k].filter(i => !decididas.has(i.chave)); });
+  const total = arred(soma([...r.cortar, ...r.tirar, ...r.trocar, ...lista], i => i.economia || 0));
+  return { ...r, fazer: lista, feitas, total, base: ultimo ? ultimo.mes : null, precosDe: PRECOS_DE, ocultas: escondidas };
 }
 
 module.exports = { analisar };

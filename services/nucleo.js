@@ -26,7 +26,7 @@ function linhasRecorrentes(recorrentes, ajustes, mes) {
       nome: r.descricao, descricao: n ? `${r.descricao} ${n}/${r.parcelas}` : r.descricao,
       valor: real(ajuste === undefined ? r.valor_c : ajuste), categoria: r.categoria, ajustado: ajuste !== undefined,
       // Dia em que a cobrança cai. Fica fora de "data", que é só das compras: isto já está na conta do mês.
-      cobrado: r.dia ? diaNoCiclo(r.dia, mes) : null, avisar: r.avisar,
+      cobrado: r.dia ? diaNoCiclo(r.dia, mes) : null, avisar: r.avisar, cancelar: r.cancelar, acaba: r.fim === mes,
     };
   });
 }
@@ -277,7 +277,7 @@ async function getContextoCompleto() {
     epoca,
     plano: acompanharPlano(plano, brutas, hoje, fim, previsao), planejadas: compras,
     ateAqui, aprendizados: notas.desligado ? [] : achados.filter(a => !notas.ocultas.includes(a.chave)).slice(0, 5), notas, bens,
-    analise: analisar({ hoje, transacoes: brutas, anteriores: fechados, vr, ocultas: daAnalise.ocultas }),
+    analise: analisar({ hoje, transacoes: brutas, anteriores: fechados, vr, ...daAnalise }),
     contas: juntarContas({ hoje, mes, dados, bens, estado: daConta }),
     comprasVR: dados.vr.filter(c => c.mes === mes),
   };
@@ -462,14 +462,37 @@ async function passarPagas(de, para, mes) {
   await gravarConfig('contas', estado);
 }
 
-async function mudarAnalise({ ocultar, mostrar, tudo }) {
-  let { ocultas = [] } = await lerConfig('analise', {});
-  if (tudo === true) ocultas = [];
-  else if (typeof ocultar === 'string' && ocultar && ocultar.length <= 120) ocultas = [...new Set([...ocultas, ocultar])].slice(-100);
-  else if (typeof mostrar === 'string') ocultas = ocultas.filter(c => c !== mostrar);
-  else return { ok: false, erro: 'Pedido inválido.' };
-  await gravarConfig('analise', { ocultas });
+// Sugestões da análise: esconder, prometer ("vou fazer"), concluir e voltar atrás.
+async function mudarAnalise({ ocultar, mostrar, tudo, fazer, desistir, feito, refazer, economia }) {
+  const e = { ocultas: [], fazer: [], feitas: [], ...await lerConfig('analise', {}) }, sem = (l, chave) => l.filter(i => i.chave !== chave);
+  if (tudo === true) e.ocultas = [];
+  else if (typeof ocultar === 'string' && ocultar && ocultar.length <= 120) e.ocultas = [...new Set([...e.ocultas, ocultar])].slice(-100);
+  else if (typeof mostrar === 'string') e.ocultas = e.ocultas.filter(c => c !== mostrar);
+  else if (typeof fazer === 'string') {
+    // Guarda a sugestão como está hoje: o mês que vem muda os números, a promessa não.
+    const { analise } = await getContextoCompleto(), parte = ['cortar', 'tirar', 'trocar', 'atencao', 'habitos'].find(p => analise[p].some(i => i.chave === fazer));
+    if (!parte) return { ok: false, erro: 'Essa sugestão não está mais na lista.' };
+    e.fazer.push({ ...analise[parte].find(i => i.chave === fazer), parte, em: hojeISO() });
+  } else if (typeof desistir === 'string') e.fazer = sem(e.fazer, desistir);
+  else if (typeof feito === 'string') {
+    const item = e.fazer.find(i => i.chave === feito);
+    if (!item) return { ok: false, erro: 'Essa sugestão não está na sua lista.' };
+    e.fazer = sem(e.fazer, feito);
+    e.feitas = [...e.feitas, { ...item, feitaEm: hojeISO(), ...(Number.isFinite(economia) ? { economia: Math.max(0, economia) } : {}) }].slice(-60);
+  } else if (typeof refazer === 'string') {
+    const item = e.feitas.find(i => i.chave === refazer);
+    if (!item) return { ok: false, erro: 'Item não encontrado.' };
+    e.feitas = sem(e.feitas, refazer);
+    // Assinatura cancelada não volta sozinha: ela só sai do registro.
+    if (!item.recorrenteId) { const { feitaEm, ...antes } = item; e.fazer.push(antes); }
+  } else return { ok: false, erro: 'Pedido inválido.' };
+  await gravarConfig('analise', e);
   return { ok: true };
+}
+async function anotarCancelada(r) {
+  const e = await lerConfig('analise', {});
+  e.feitas = [...(e.feitas || []), { chave: 'cancelar:' + r.id, parte: 'tirar', recorrenteId: r.id, nome: r.descricao, titulo: r.descricao, economia: real(r.valor_c), feitaEm: hojeISO() }].slice(-60);
+  await gravarConfig('analise', e);
 }
 
 // ─── VR ───────────────────────────────────────────────────
@@ -596,6 +619,7 @@ async function encerrarRecorrente(id) {
   const mes = mesAtual();
   const [r] = await q('SELECT * FROM recorrentes WHERE id = $1', [id]);
   if (!r) return { ok: false, erro: 'Item não encontrado.' };
+  if (r.cancelar) await anotarCancelada(r);
   if (r.dia && r.inicio <= mes && diaNoCiclo(r.dia, mes) <= hojeISO()) {
     await q('UPDATE recorrentes SET fim = $2, cancelar = false WHERE id = $1', [id, mes]);
     return { ok: true, ultimoMes: mes };

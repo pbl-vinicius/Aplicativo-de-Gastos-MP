@@ -84,7 +84,8 @@ button.heroi-l { display: inline-flex; align-items: center; gap: 6px; } .heroi-l
 .pagar { margin-bottom: var(--borda); padding-bottom: 8px; } .pagar .dentro { margin-top: 8px; }
 .pagar .heroi { padding-top: 20px; } .pagar h1 { margin-bottom: 2px; font-size: 18px; font-weight: 600; letter-spacing: -0.016em; line-height: 1.25; }
 .pagar .linha { text-align: left; } .pagar .linha .n, .pagar .linha .s { display: block; }
-.feito { flex: none; width: 26px; height: 26px; border: 2px solid var(--tinta); border-radius: 50%; }
+.feito { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 2px solid var(--tinta); border-radius: 50%; } .feito.ok { background: var(--tinta); color: var(--fundo); } .feito .ic { width: 14px; height: 14px; }
+.cartao .feito { margin: 0 7px; }
 .pagar.ja, .pagar-f.ja { background: var(--alerta-f); } .pagar.ja h1, .pagar-f.ja b { color: var(--alerta-t); } .pagar.ja .heroi-l, .pagar.ja .s { color: var(--alerta-t); }
 .pagar-f { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: calc(100% - 2 * var(--borda)); margin: 0 var(--borda) var(--borda); padding: 15px var(--dentro); border-radius: 20px; background: var(--fundo); text-align: left; } .pagar-f b { font-weight: 600; }
 

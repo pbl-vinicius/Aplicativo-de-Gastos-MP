@@ -63,3 +63,29 @@ test('sugestão oculta sai da lista e do total', () => {
   const lista = [assina('Zyx', 60), assina('Decade', 50)], a = olhar(lista, [], { ocultas: ['tirar:zyx', 'tirar:que-nao-existe-mais'] });
   assert.deepStrictEqual([nomes(a.tirar), a.total, a.ocultas], [['Decade'], 50, 1]);
 });
+
+test('o que vou fazer sai das listas, continua no total e acompanha o gasto do mês', () => {
+  const mes = (m, dia, v) => ({ mes: m, transacoes: [compra(dia, v, 'jantar', 'Comida fora')] });
+  const meses = [mes('2026-11', '2026-11-01', 300), mes('2026-12', '2026-12-01', 900)], itens = [assina('Zyx', 60), assina('iCloud Ana', 19.9), assina('iCloud Beto', 19.9), { ...assina('Netflix', 45), cancelar: true }, compra('2026-12-27', 70, 'pizza', 'Comida fora')];
+  const antes = olhar(itens, meses), corte = { ...antes.cortar[0], parte: 'cortar' }, troca = { ...antes.trocar[0], parte: 'trocar', sub: 'texto velho' };
+  assert.deepStrictEqual(antes.fazer.map(i => [i.titulo, i.economia, i.parte]), [['Netflix', 45, 'tirar']]);
+  const depois = olhar(itens, meses, { fazer: [corte, troca] });
+  assert.deepStrictEqual([depois.cortar, depois.trocar, depois.total], [[], [], antes.total]);
+  assert.deepStrictEqual(depois.fazer.map(i => [i.titulo, i.gasto, i.teto]), [['Netflix', undefined, undefined], ['Comida fora', 70, 600], ['Um iCloud para a família', undefined, undefined]]);
+  assert.strictEqual(depois.fazer[2].sub, antes.trocar[0].sub);
+  // No mês seguinte a sugestão pode sumir, mas a promessa fica com o alvo do dia em que foi feita.
+  assert.strictEqual(olhar(itens, [], { fazer: [corte] }).fazer[1].teto, 600);
+});
+
+test('marcar um corte não puxa outro para o lugar nem aumenta o total', () => {
+  const nomes = ['Comida fora', 'Mercado', 'Casa', 'Beleza', 'Farmácia', 'Compra varejo'], mes = (m, v) => ({ mes: m, transacoes: nomes.map((c, i) => compra(m + '-05', v * (i + 1), 'x' + i, c)) });
+  const meses = [mes('2026-11', 100), mes('2026-12', 300)], antes = olhar([], meses);
+  const depois = olhar([], meses, { fazer: [{ ...antes.cortar[0], parte: 'cortar' }] });
+  assert.deepStrictEqual([antes.cortar.length, depois.cortar.length, depois.total], [5, 4, antes.total]);
+});
+
+test('o que já foi feito não volta a ser sugerido, nem a assinatura na última cobrança', () => {
+  const zyx = assina('Zyx', 60);
+  assert.deepStrictEqual(olhar([zyx], [], { feitas: [{ chave: 'tirar:zyx', titulo: 'Zyx' }] }).tirar, []);
+  assert.deepStrictEqual(olhar([{ ...zyx, acaba: true }]).tirar, []);
+});
