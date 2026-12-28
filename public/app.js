@@ -84,15 +84,8 @@ function mostrar(id) {
   document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'view-' + id));
   $('view-' + id).scrollTop = 0;
   document.querySelector('.app').dataset.tela = id;
-  document.querySelector('.topo').classList.remove('sobre');
   desenharTopo();
 }
-// Depois da capa, a barra do topo acompanha o cinza da tela.
-function pintarTopo() {
-  const tela = document.querySelector('.panel.active'), branca = tela.querySelector('.capa');
-  document.querySelector('.topo').classList.toggle('sobre', Boolean(branca) && tela.scrollTop >= branca.offsetHeight - 1);
-}
-document.addEventListener('scroll', e => { if (e.target.classList && e.target.classList.contains('panel')) pintarTopo(); }, true);
 function goMain(id) {
   if (id === abaAtual && !telaAtual && dados) return $('view-' + id).scrollTo({ top: 0, behavior: 'smooth' }); // tocar de novo volta ao começo
   abaAtual = id; telaAtual = null;
@@ -309,7 +302,7 @@ const mudou = b => b.historico.length < 2 ? 0 : b.historico.at(-1).valor - b.his
 
 // ── Linha do mês ─────────────────────────────────────────────
 // O que já se gastou no dia a dia, somado até hoje, em cima da média dos últimos meses na mesma altura.
-const COMECO = 6.1, CHEGADA = 93.9; // % da largura: o primeiro e o último dia ficam alinhados com o texto
+const COMECO = 3.75, CHEGADA = 96.25; // % da largura: o primeiro e o último dia ficam alinhados com o texto
 function calcular(d) {
   const { atual: real, media } = d.epoca, total = d.previsao.totalDias, hoje = real.length - 1, max = Math.max(1, ...real, ...(media || []));
   return {
@@ -572,7 +565,7 @@ function renderLimites() {
     cara: aparencia(it.nome), nome: it.nome, valor: it.gasto, pct: it.limite > 0 ? it.pct : null, ruim: it.pct >= 100,
     esquerda: it.limite > 0 ? 'de ' + brl0(it.limite) : 'sem limite', direita: 'previsto ' + brl0(it.previsto), acao: `abrirLimite(listaLimites[${listaLimites.indexOf(it)}].nome)`,
   })).join('');
-  $('limites-body').innerHTML = `${capa('<h1 class="titulo-t">Limites</h1>')}<div>
+  $('limites-body').innerHTML = `<h1 class="titulo-t">Limites</h1><div>
     ${cartao(com.length ? itens(com) : '<p class="vazio">Toque em uma categoria para dizer até quanto ela pode ir no mês.</p>')}
     ${sem.length ? bloco('Sem limite', itens(sem)) : ''}</div>`;
 }

@@ -230,7 +230,9 @@ function porRosca(id, itens, rotulo) {
       aoMudar: legenda,
       aoQuadro(pontos, k) {
         el.style.setProperty('--k', k.toFixed(3)); el.classList.toggle('frente', k < 0.5);
-        el.querySelectorAll('.rosca-p').forEach((p, i) => { if (pontos[i]) p.style.transform = `translate(${pontos[i][0].toFixed(1)}px, ${pontos[i][1].toFixed(1)}px) translate(-50%, -50%)`; });
+        // De lado o texto é mais largo que alto: um empurrãozinho para fora o mantém longe da fatia.
+        const meio = el.clientWidth / 2, fora = x => x + (x - meio) / meio * 8;
+        el.querySelectorAll('.rosca-p').forEach((p, i) => { if (pontos[i]) p.style.transform = `translate(${fora(pontos[i][0]).toFixed(1)}px, ${pontos[i][1].toFixed(1)}px) translate(-50%, -50%)`; });
       },
     });
     if (r.vidro) ligarDedo(r, legenda);

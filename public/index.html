@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Dindin">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#f0f0f2">
 <meta name="color-scheme" content="light">
 <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/app.css">
@@ -27,7 +27,7 @@
 
   <!-- Telas internas -->
   <div id="view-mais" class="panel"><div>
-    <div class="capa"><h1 class="titulo-t">Mais</h1></div>
+    <h1 class="titulo-t">Mais</h1>
     <div class="cartao">
       <button class="linha" onclick="openSub('chat','Chat')"><span class="bola"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-chat-circle"/></svg></span><span class="meio"><span class="n" style="display:block">Chat</span><span class="s" style="display:block">Pergunte sobre o dinheiro de vocês</span></span><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-caret-right"/></svg></button>
       <button class="linha" onclick="openSub('simulacao','Simular compra')"><span class="bola"><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-calculator"/></svg></span><span class="meio"><span class="n" style="display:block">Simular compra</span><span class="s" style="display:block">Veja se cabe antes de comprar</span></span><svg class="ic" aria-hidden="true"><use href="/icones.svg#i-caret-right"/></svg></button>
@@ -43,10 +43,10 @@
   <div id="view-plano" class="panel"><div id="plano-body"></div></div>
   <div id="view-limites" class="panel"><div id="limites-body"></div></div>
   <div id="view-bem" class="panel"><div id="bem-body"></div></div>
-  <div id="view-pendencias" class="panel"><div class="pend"><div class="capa"><h1 class="titulo-t">Para conferir</h1></div><div id="pend-vazio"></div><div id="pendentes"></div><div id="avisos"></div></div></div>
+  <div id="view-pendencias" class="panel"><div class="pend"><h1 class="titulo-t">Para conferir</h1><div id="pend-vazio"></div><div id="pendentes"></div><div id="avisos"></div></div></div>
 
   <div id="view-simulacao" class="panel"><div>
-    <div class="capa"><h1 class="titulo-t">Simular compra</h1></div>
+    <h1 class="titulo-t">Simular compra</h1>
     <div class="cartao">
       <label class="f-lbl" for="sim-desc" style="margin-top:8px">O que vocês querem comprar?</label>
       <input class="f-inp" id="sim-desc" maxlength="60" placeholder="ex: Viagem para Gramado"/>
@@ -77,7 +77,7 @@
   </div></div>
 
   <div id="view-categorias" class="panel"><div>
-    <div class="capa"><h1 class="titulo-t">Categorias</h1></div>
+    <h1 class="titulo-t">Categorias</h1>
     <div class="cartao">
       <label class="f-lbl" for="cat-nome" style="margin-top:8px">Nova categoria</label>
       <input class="f-inp" id="cat-nome" maxlength="30" placeholder="ex: Pets" onkeydown="if(event.key==='Enter')criarCategoria()"/>
@@ -89,7 +89,7 @@
   </div></div>
 
   <div id="view-ajustes" class="panel"><div>
-    <div class="capa"><h1 class="titulo-t">Ajustes</h1></div>
+    <h1 class="titulo-t">Ajustes</h1>
     <div>
       <section class="bloco cartao" id="aj-vr"></section>
       <section class="bloco cartao" id="aj-notas"></section>

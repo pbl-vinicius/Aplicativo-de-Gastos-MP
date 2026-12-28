@@ -1,7 +1,7 @@
 /* Inter (licença aberta, em /fonts). O tamanho óptico muda o desenho nos números grandes. */
 @font-face { font-family: 'Inter'; src: url('/fonts/inter.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
 
-/* Dois planos: a capa branca, com o número, e a tela cinza, com um cartão branco por assunto. Sem sombra.
+/* Dois planos: a tela cinza e, nela, um cartão branco por assunto; o primeiro é a capa, com o número. Sem sombra.
    Tudo é preto, branco e cinza neutro. O rosa aparece só no que está vivo: a linha do mês, a fatia escolhida,
    o quanto falta de uma meta e o ponto do sino. O laranja só diz que o mês saiu da rota. */
 :root {
@@ -21,18 +21,17 @@ h1, h2, h3, b { font-weight: 600; }
 svg { display: block; }
 [hidden] { display: none !important; }
 .ic { width: 22px; height: 22px; fill: currentColor; flex: none; }
-.app { height: 100dvh; max-width: 440px; margin: 0 auto; position: relative; overflow: hidden; }
+.app { height: 100dvh; max-width: 520px; margin: 0 auto; position: relative; overflow: hidden; }
 
 /* Sem isto o par "7." gruda e 57.195 parece 57195. */
 .heroi-v:not(.texto), .v, .lado, .rosca b, .meta-v, .colunas-v { font-kerning: none; }
 
 /* Topo: foto ou voltar de um lado, sino do outro */
-.topo { position: absolute; inset: 0 0 auto; z-index: 20; height: var(--topo); padding: env(safe-area-inset-top, 0px) var(--lado) 0; display: flex; align-items: center; justify-content: space-between; background: var(--fundo); transition: background 0.2s; }
-.topo.sobre { background: var(--tela); } .topo.sobre .redondo { background: var(--fundo); }
-#topo-dir { display: flex; gap: 4px; } .redondo.leve, .topo.sobre .redondo.leve { background: none; color: var(--cinza); } .redondo.gira .ic { animation: gira 0.7s linear infinite; }
-.redondo { position: relative; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--claro); transition: background 0.2s; }
+.topo { position: absolute; inset: 0 0 auto; z-index: 20; height: var(--topo); padding: env(safe-area-inset-top, 0px) var(--lado) 0; display: flex; align-items: center; justify-content: space-between; background: var(--tela); }
+#topo-dir { display: flex; gap: 4px; } .redondo.leve { background: none; color: var(--cinza); } .redondo.gira .ic { animation: gira 0.7s linear infinite; }
+.redondo { position: relative; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--fundo); }
 .redondo .ic { width: 19px; height: 19px; }
-.redondo i { position: absolute; top: 9px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--rosa); box-shadow: 0 0 0 2.5px var(--claro); }
+.redondo i { position: absolute; top: 9px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--rosa); box-shadow: 0 0 0 2.5px var(--fundo); }
 .foto { padding: 4px 0; } .foto img { display: block; height: 32px; width: auto; }
 
 .panel { position: absolute; inset: 0; display: none; padding: var(--topo) 0 calc(var(--base) + 116px); overflow: hidden auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
@@ -41,9 +40,8 @@ svg { display: block; }
 .panel.active > div { animation: entra 0.45s var(--mola); }
 @keyframes entra { from { opacity: 0; transform: translateY(10px); } }
 
-/* A capa: o que importa primeiro. O ::before cobre o vão quando a tela é puxada para baixo. */
-.capa { position: relative; padding-bottom: 26px; background: var(--fundo); border-radius: 0 0 28px 28px; }
-.capa::before { content: ''; position: absolute; inset: auto 0 100%; height: 100vh; background: var(--fundo); }
+/* A capa: o que importa primeiro. É um cartão como os outros, então o texto dela usa a mesma margem de dentro. */
+.capa { --lado: var(--dentro); position: relative; margin: 0 var(--borda); padding-bottom: 24px; background: var(--fundo); border-radius: 24px; overflow: hidden; }
 
 /* Um número só manda na tela */
 .heroi { padding: 24px var(--lado) 0; }
@@ -53,7 +51,7 @@ svg { display: block; }
 .heroi-v.longo { font-size: 40px; } .heroi-v.texto { font-size: 28px; letter-spacing: -0.024em; line-height: 1.15; margin: 4px 0 8px; white-space: normal; text-wrap: balance; }
 .heroi-l { font-size: 14px; color: var(--cinza); text-wrap: pretty; }
 button.heroi-l { display: inline-flex; align-items: center; gap: 6px; } .heroi-l .ic { width: 12px; height: 12px; color: var(--tinta); }
-.titulo-t { font-size: 26px; letter-spacing: -0.024em; line-height: 1.2; padding: 16px var(--lado) 8px; }
+.titulo-t { font-size: 26px; letter-spacing: -0.024em; line-height: 1.2; padding: 12px var(--lado) 8px; }
 .escolha { position: relative; display: inline-flex; align-items: center; gap: 5px; }
 .escolha .ic { width: 12px; height: 12px; margin-top: 1px; }
 .escolha select { position: absolute; inset: -8px 0; width: 100%; opacity: 0; font-size: 16px; cursor: pointer; }
@@ -114,7 +112,7 @@ button.linha:active, button.meta-l:active { opacity: 0.5; } .aviso:active, .f-bt
 .dia { font-size: 13px; font-weight: 500; color: var(--cinza); margin: 24px var(--lado) 8px; }
 .dia + .cartao { margin-top: 0; }
 .texto-c, .nota, .vazio { font-size: 13px; line-height: 1.5; color: var(--cinza); text-wrap: pretty; }
-.texto-c { margin-top: 20px; } .capa ~ div > .texto-c, #parte > .texto-c { margin: 18px var(--lado) 0; } .nota { margin-top: 14px; } .vazio { font-size: 15px; padding: 8px 0; }
+.texto-c { margin-top: 20px; } .capa ~ div > .texto-c, .titulo-t ~ div > .texto-c, #parte > .texto-c { margin: 18px var(--lado) 0; } .nota { margin-top: 14px; } .vazio { font-size: 15px; padding: 8px 0; }
 .nota b { color: var(--tinta); }
 .loading { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-height: 56vh; color: var(--cinza); text-align: center; }
 .spinner { width: 26px; height: 26px; border-radius: 50%; border: 3px solid var(--trilha); border-top-color: var(--tinta); animation: gira 0.8s linear infinite; }
@@ -222,7 +220,7 @@ button.linha:active, button.meta-l:active { opacity: 0.5; } .aviso:active, .f-bt
 .mais-op { font-weight: 500; padding: 24px 2px 0; }
 .sheet-bg { position: fixed; inset: 0; z-index: 300; background: rgba(0,0,0,0.4); display: none; align-items: flex-end; justify-content: center; }
 .sheet-bg.open { display: flex; animation: surge 0.25s; } @keyframes surge { from { opacity: 0; } }
-.sheet { background: var(--fundo); border-radius: 28px 28px 0 0; padding: 10px 20px calc(env(safe-area-inset-bottom, 0px) + 20px); width: 100%; max-width: 440px; max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 24px); overflow-y: auto; scrollbar-width: none; }
+.sheet { background: var(--fundo); border-radius: 28px 28px 0 0; padding: 10px 20px calc(env(safe-area-inset-bottom, 0px) + 20px); width: 100%; max-width: 520px; max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 24px); overflow-y: auto; scrollbar-width: none; }
 .sheet-bg.open .sheet { animation: sobe 0.5s var(--mola); } @keyframes sobe { from { transform: translateY(100%); } }
 .grab { width: 36px; height: 5px; border-radius: 5px; background: var(--trilha); margin: 0 auto 20px; }
 .sheet-s { font-size: 13px; color: var(--cinza); } .sheet-t { font-size: 19px; font-weight: 600; letter-spacing: -0.012em; line-height: 1.2; }
@@ -238,7 +236,7 @@ button.linha:active, button.meta-l:active { opacity: 0.5; } .aviso:active, .f-bt
 .lancar { width: 56px; height: 56px; border-radius: 50%; background: var(--tinta); color: var(--fundo); display: grid; place-items: center; pointer-events: auto; } .lancar:active { transform: scale(0.92); }
 
 /* Chat */
-#view-chat { background: var(--fundo); padding-bottom: calc(var(--base) + 4px); } #view-chat.active > div { display: flex; flex-direction: column; height: 100%; }
+#view-chat { --claro: var(--fundo); padding-bottom: calc(var(--base) + 4px); } #view-chat.active > div { display: flex; flex-direction: column; height: 100%; }
 .app[data-tela="chat"] .nav { display: none; }
 .welcome { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 24px; }
 .welcome-title { font-size: 26px; font-weight: 600; letter-spacing: -0.024em; line-height: 1.2; text-wrap: balance; }
