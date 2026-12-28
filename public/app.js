@@ -583,15 +583,16 @@ function renderAnalise() {
 const mudarAnalise = (corpo, msg, volta) => gravar(() => api('/analise', 'POST', corpo), msg, volta && (() => api('/analise', 'POST', volta)));
 function abrirDica(parte, n) {
   const i = dados.analise[parte][n], r = i.assinaturas && i.assinaturas.length === 1 ? recorrentes.find(x => x.id === i.assinaturas[0]) : null;
+  const fica = parte === 'tirar' && !(r && r.cancelar);
   const porMes = i.economia ? `Economiza ${brl0(i.economia)} por mês${parte === 'cortar' ? '' : `, ${brl0(i.economia * 12)} por ano`}` : i.sub;
-  const acao = parte === 'tirar' && r ? (r.cancelar ? ['Já está na lista de cancelar', "fecharFolha();abrirParte('assinaturas')"] : ['Quero cancelar', `marcarCancelar(${r.id}, true)`])
+  const acao = parte === 'tirar' && r ? (r.cancelar ? ['Já está na lista de cancelar', "fecharFolha();abrirParte('assinaturas')"] : ['Pôr na lista de cancelar', `marcarCancelar(${r.id}, true)`])
     : parte === 'cortar' && i.media ? [`Pôr um limite de ${brl0(i.media)}`, `abrirLimite(dados.analise.cortar[${n}].categoria, ${Math.round(i.media)})`]
       : i.chave.startsWith('atencao:fora') || i.chave.startsWith('atencao:reajuste') ? ['Ver as assinaturas', "fecharFolha();abrirParte('assinaturas')"] : null;
   abrirFolha('', `<span class="marca">${i.nome ? rosto(i.nome, 'g') : ''}<span>${esc(maiuscula(i.titulo))}<small>${esc(maiuscula(porMes))}</small></span></span>`, `
     ${i.detalhe ? `<p class="nota">${juntos(i.detalhe)}</p>` : ''}
     ${acao ? `<button class="f-btn" onclick="${acao[1]}">${acao[0]}</button>` : ''}
     ${i.link ? `<a class="f-btn${acao ? ' sec-b' : ''}" href="${esc(i.link)}" target="_blank" rel="noopener">Ver de onde veio o preço</a>` : ''}
-    <button class="rem" onclick="mudarAnalise({ ocultar: dados.analise['${parte}'][${n}].chave }, 'Não mostro mais', { mostrar: dados.analise['${parte}'][${n}].chave })">Não serve para a gente</button>`);
+    <button class="rem" onclick="mudarAnalise({ ocultar: dados.analise['${parte}'][${n}].chave }, '${fica ? 'Mantida, não sugiro mais' : 'Sugestão escondida'}', { mostrar: dados.analise['${parte}'][${n}].chave })">${fica ? 'Vou manter' : 'Esconder esta sugestão'}</button>`);
 }
 
 // ── Limites por categoria ────────────────────────────────────
@@ -1309,7 +1310,7 @@ function abrirAssinatura(r) {
     ${seg('r-escopo', 'O valor vale para', [['sempre', 'Daqui para frente'], ['mes', 'Só ' + nomeMes(dados.mesChave)]], 'sempre')}
     <div class="duas"><div>${campo('r-desc', 'Nome', `maxlength="60" value="${esc(r.descricao)}"`)}</div><div>${campoDia(r.dia)}</div></div>
     <button class="f-btn" onclick="salvarRecorrente(${r.id})">Salvar</button>
-    <button class="f-btn sec-b" onclick="marcarCancelar(${r.id}, true)">Quero cancelar</button>`);
+    <button class="f-btn sec-b" onclick="marcarCancelar(${r.id}, true)">Pôr na lista de cancelar</button>`);
 }
 const marcarCancelar = (id, sim) => gravar(() => api(`/recorrentes/${id}/cancelar`, 'POST', { cancelar: sim }), sim ? 'Foi para a lista de cancelar' : 'Voltou para as ativas');
 async function abrirNovaAssinatura(i) {
