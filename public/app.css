@@ -78,7 +78,7 @@ button.heroi-l { display: inline-flex; align-items: center; gap: 6px; } .heroi-l
 
 /* Aviso do mês: é a única caixa da tela e tem botão, para não parecer um gasto */
 .aviso { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: calc(100% - 2 * var(--lado)); margin: 28px var(--lado) 0; padding: 14px 14px 14px 18px; border-radius: 20px; background: var(--claro); font-size: 13px; color: var(--cinza); }
-.aviso b { display: block; font-size: 15px; line-height: 1.35; color: var(--tinta); }
+.aviso b { display: block; margin: 1px 0 2px; font-size: 16px; line-height: 1.35; letter-spacing: -0.01em; color: var(--tinta); }
 .aviso em { font-style: normal; font-size: 14px; font-weight: 500; padding: 9px 15px; border-radius: 99px; background: var(--tinta); color: var(--fundo); flex: none; }
 .aviso.ruim { background: var(--alerta-f); color: var(--alerta-t); }
 

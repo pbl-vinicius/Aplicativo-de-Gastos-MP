@@ -243,11 +243,12 @@ function contaDeHoje() {
   return { titulo: dados.saldoRestante <= 0 ? 'O deste mês já foi gasto' : resta ? 'O de hoje já foi gasto' : 'O desta semana já foi gasto', valor: 0 };
 }
 const foraDaRota = () => !dados.plano && dados.saidas.opcoes.length > 0;
-// Só aparece quando há o que decidir: o mês saiu da rota ou um plano está valendo.
+// Logo abaixo do gráfico, como o mês deve fechar. Fica laranja, com "Ajustar", quando a meta está em risco.
 function avisoDoMes() {
-  const d = dados, abre = `onclick="openSub('plano','Plano do mês')"`;
+  const d = dados, p = d.previsao, sobra = p.sobraProjetada, abre = `onclick="openSub('plano','Plano do mês')"`;
   if (d.plano) return `<button class="aviso" ${abre}><span><b>Plano em curso</b>${d.plano.cortes.length ? `sobram ${brl0(d.plano.sobra)} se seguir` : esc(d.plano.titulo)}</span><em>Ver</em></button>`;
-  return foraDaRota() ? `<button class="aviso ruim" ${abre}><span><b>Faltam ${brl0(d.saidas.falta)}</b>para guardar ${brl0(d.metaEconomia)}</span><em>Ajustar</em></button>` : '';
+  const meta = !(d.metaEconomia > 0) ? '' : p.falta >= 1 ? `${brl0(p.falta)} abaixo da meta de guardar` : p.folga >= 1 ? `${brl0(p.folga)} além da meta de guardar` : 'na conta da meta de guardar';
+  return `<button class="aviso${foraDaRota() ? ' ruim' : ''}" ${abre}><span>Se continuar nesse ritmo<b>${sobra >= 0 ? 'vão sobrar' : 'vão faltar'} ${brl0(Math.abs(sobra))} no mês</b>${meta}</span><em>${foraDaRota() ? 'Ajustar' : 'Ver'}</em></button>`;
 }
 function linhaDoVale() {
   const v = dados.vr;
