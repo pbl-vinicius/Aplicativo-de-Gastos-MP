@@ -262,7 +262,7 @@ function abrirGrupo(i) {
   openSub('lista', g.evento ? g.nome : curta(g.nome), g.evento ? { evento: g.nome } : { categoria: g.nome, compras: true });
 }
 function renderHome() {
-  const d = dados, s = d.semana, hoje = hojeISO(), passados = doMes.lista.filter(t => t.quando && t.quando <= hoje), vem = doMes.lista.filter(t => t.quando > hoje);
+  const d = dados, s = d.semana, vem = doMes.lista.filter(t => t.quando > hojeISO());
   $('home-body').innerHTML = `${avisoDeContas()}<div class="capa">
     <header class="heroi"><h1 id="curva-t"></h1><div class="heroi-v" id="curva-val"></div><button class="heroi-l" id="curva-lbl" onclick="openSub('plano','Plano do mês')"></button></header>
     <div class="compara" id="compara"></div>
@@ -276,7 +276,6 @@ function renderHome() {
       ${linhaDasContas()}
       ${linhaDoVale()}
     </section>
-    ${bloco('Gastos', passados.slice(0, 5).map(t => linhaGasto(t)).join('') || '<p class="vazio">O que passar na Carteira ou for lançado no + aparece aqui.</p>', '', "abrirParte('extrato')")}
     ${d.provisoes.itens.length ? bloco('Provisionado', d.provisoes.itens.map(it => progresso(linhaDaProvisao(it, "abrirParte('provisionados')"))).join(''), '', "abrirParte('provisionados')") : ''}
     ${d.ateAqui.grupos.length ? bloco('Onde mais saiu', d.ateAqui.grupos.slice(0, 4).map(linhaDoGrupo).join(''), '', "abrirParte('categorias')") : ''}
     ${d.aprendizados.length ? bloco('O que notei', `<div class="fila">${d.aprendizados.map(cartaoDaNota).join('')}</div>`, '<button class="lado" onclick="ocultarNotas()">Ocultar</button>', '', 'livre notas') : ''}
