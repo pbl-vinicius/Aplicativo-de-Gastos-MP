@@ -173,16 +173,17 @@ function montarVista({ mes, transacoes, vr, total }, atual) {
   const pronto = t => ({ ...t, quando: t.data || t.cobrado || '' }), tx = transacoes.filter(t => t.valor).map(t => ({ ...pronto(t), categoria: String(t.categoria || '').trim() || 'Sem categoria' }));
   // Do mais novo para o mais antigo; depois o que ainda vai cair e o que não tem dia marcado.
   const hoje = hojeISO(), ordem = t => (!t.quando ? 2 : t.quando > hoje ? 1 : 0);
-  const comVR = [...tx, ...vr.map(pronto)].sort((a, b) => ordem(a) - ordem(b) || (ordem(a) === 1 ? a.quando.localeCompare(b.quando) : b.quando.localeCompare(a.quando)) || (b.id || 0) - (a.id || 0));
-  comVR.forEach(t => { if (t.id) porId.set(t.id, t); });
+  const emOrdem = l => l.sort((a, b) => ordem(a) - ordem(b) || (ordem(a) === 1 ? a.quando.localeCompare(b.quando) : b.quando.localeCompare(a.quando)) || (b.id || 0) - (a.id || 0));
+  // O vale é outro dinheiro: as compras dele têm a sua própria parte e não se misturam ao extrato.
+  const lista = emOrdem([...tx]), vale = emOrdem(vr.map(pronto));
+  [...lista, ...vale].forEach(t => { if (t.id) porId.set(t.id, t); });
   const soma = {}, eventos = {};
   tx.forEach(t => { soma[t.categoria] = (soma[t.categoria] || 0) + t.valor; if (t.evento) eventos[t.evento] = (eventos[t.evento] || 0) + t.valor; });
   const ordenado = Object.entries(soma).map(([nome, valor]) => ({ nome, valor })).sort((a, b) => b.valor - a.valor);
   const cats = ordenado.filter(c => c.valor > 0);
   return {
-    mes, atual, total, tx, lista: comVR, cats, positivos: cats.reduce((s, c) => s + c.valor, 0),
+    mes, atual, total, tx, lista, vale, cats, positivos: cats.reduce((s, c) => s + c.valor, 0),
     eventos: Object.entries(eventos).map(([nome, valor]) => ({ nome, valor })).sort((a, b) => b.valor - a.valor),
-    totalVR: vr.reduce((s, t) => s + t.valor, 0), nVR: vr.length,
   };
 }
 
@@ -244,11 +245,15 @@ function avisoDoMes() {
   const meta = !(d.metaEconomia > 0) ? '' : p.falta >= 1 ? `${brl0(p.falta)} abaixo da meta de guardar` : p.folga >= 1 ? `${brl0(p.folga)} além da meta de guardar` : 'na conta da meta de guardar';
   return `<button class="aviso${foraDaRota() ? ' ruim' : ''}" ${abre}><span>Se continuar nesse ritmo<b>${sobra >= 0 ? 'vão sobrar' : 'vão faltar'} ${brl0(Math.abs(sobra))} no mês</b>${meta}</span><em>${foraDaRota() ? 'Ajustar' : 'Ver'}</em></button>`;
 }
+function estadoDoVale() {
+  const v = dados.vr;
+  if (!v) return 'quanto cai e quando';
+  return { acabou: 'acabou, volta em ' + dm(v.proximoEm), 'acaba-antes': v.acabaEm && 'acaba em ' + dm(v.acabaEm), dura: 'dura até ' + dm(v.proximoEm) }[v.estado] || 'cai em ' + dm(v.proximoEm);
+}
 function linhaDoVale() {
   const v = dados.vr;
-  if (!v) return linha({ cara: 'ticket', nome: 'Vale', sub: 'quanto cai e quando', valor: '<i class="chip-mini">Cadastrar</i>', acao: "openSub('ajustes','Ajustes')" });
-  const estado = { 'sem-saldo': 'cai em ' + dm(v.proximoEm), aprendendo: 'cai em ' + dm(v.proximoEm), acabou: 'acabou, volta em ' + dm(v.proximoEm), 'acaba-antes': v.acabaEm && 'acaba em ' + dm(v.acabaEm), dura: 'dura até ' + dm(v.proximoEm) }[v.estado];
-  return linha({ cara: 'ticket', nome: 'Vale', sub: estado, valor: v.saldo === null ? '<i class="chip-mini">Informar</i>' : brl0(v.saldo), acao: 'abrirSaldoVR()' });
+  if (!v) return linha({ cara: 'ticket', nome: 'Vale', sub: estadoDoVale(), valor: '<i class="chip-mini">Cadastrar</i>', acao: "openSub('ajustes','Ajustes')" });
+  return linha({ cara: 'ticket', nome: 'Vale', sub: estadoDoVale(), valor: v.saldo === null ? '<i class="chip-mini">Informar</i>' : brl0(v.saldo), acao: v.saldo === null ? 'abrirSaldoVR()' : "abrirParte('vale')" });
 }
 // Uma categoria nas compras do mês, comparada com o mesmo ponto do mês passado.
 function linhaDoGrupo(g, i) {
@@ -432,9 +437,9 @@ function marcarAvisoVisto(i) {
 // ── Gastos: o extrato do mês e o que já se sabe que vai sair ──
 let parteGastos = 'extrato', verTodos = false;
 const nomeDoMes = m => maiuscula(nomeMes(m)) + (m.slice(0, 4) === dados.mesChave.slice(0, 4) ? '' : ' de ' + m.slice(0, 4));
-function seletorDeMes() {
+function seletorDeMes(antes = '') {
   const meses = Object.keys(dados.historico).map((_, i, l) => somarMeses(dados.mesChave, i - l.length + 1)).reverse();
-  return `<label class="escolha"><span>${nomeDoMes(vista.mes)}</span>${ic('caret-down')}<select aria-label="Mês" onchange="trocarMes(this.value)">${meses.map(m => `<option value="${m}"${m === vista.mes ? ' selected' : ''}>${nomeDoMes(m)}</option>`).join('')}</select></label>`;
+  return `<label class="escolha"><span>${antes ? antes + nomeDoMes(vista.mes).toLowerCase() : nomeDoMes(vista.mes)}</span>${ic('caret-down')}<select aria-label="Mês" onchange="trocarMes(this.value)">${meses.map(m => `<option value="${m}"${m === vista.mes ? ' selected' : ''}>${nomeDoMes(m)}</option>`).join('')}</select></label>`;
 }
 function abrirParte(parte) { parteGastos = parte; if (!vista.atual) vista = doMes; if (abaAtual === 'gastos' && !telaAtual) renderGastos(); else goMain('gastos'); }
 const abrirFixos = () => abrirParte('fixos');
@@ -447,9 +452,13 @@ function renderGastos() {
   trocarParte(parteGastos);
 }
 const heroiDoMes = () => heroi(seletorDeMes(), brl0(vista.total), vista.atual ? 'gastos ou já comprometidos' : 'gastos no mês');
-// Extrato e categorias são de um mês; as outras partes olham sempre para o mês atual.
+// Extrato, categorias e as compras do vale são de um mês; o resto olha sempre para o mês atual.
 const PARTES = {
   extrato: { nome: 'Extrato', topo: heroiDoMes, corpo: () => renderExtrato() },
+  vale: { nome: 'Vale', corpo: () => renderVale(), topo: () => {
+    const v = dados.vr, sabe = v && v.saldo !== null;
+    return heroi('Saldo do vale', sabe ? brl0(v.saldo) : 'A informar', v && v.estado === 'acaba-antes' ? 'Nesse ritmo ' + estadoDoVale() : maiuscula(estadoDoVale()));
+  } },
   categorias: { nome: 'Categorias', topo: heroiDoMes, corpo: () => renderCategorias() },
   provisionados: { nome: 'Provisionados', corpo: () => renderProvisionados(), topo: () => {
     const p = dados.provisoes.itens, usado = p.some(i => i.abatido > 0);
@@ -479,14 +488,13 @@ async function trocarMes(mes) {
 }
 function renderExtrato() {
   $('parte-topo').innerHTML = '<input class="busca" style="margin-top:20px" id="busca" type="search" placeholder="Buscar" oninput="listarGastos()" aria-label="Buscar gasto, categoria ou pessoa"/>';
-  $('parte').innerHTML = `
-    <div id="lista-gastos"></div>
-    ${vista.nVR ? `<p class="texto-c">${plural(vista.nVR, 'compra foi paga', 'compras foram pagas')} com o vale (${brl0(vista.totalVR)}) e ${vista.nVR === 1 ? 'não entra' : 'não entram'} no total.</p>` : ''}`;
+  $('parte').innerHTML = '<div id="lista-gastos"></div>';
   listarGastos();
 }
 function listarGastos() {
   const termo = ($('busca').value || '').trim().toLowerCase();
-  const todos = vista.lista.filter(t => !termo || [t.descricao, t.categoria, t.quem, t.evento].join(' ').toLowerCase().includes(termo));
+  // Na busca o vale entra, para uma compra lançada nele não parecer perdida.
+  const todos = (termo ? [...vista.lista, ...vista.vale] : vista.lista).filter(t => !termo || [t.descricao, t.categoria, t.quem, t.evento].join(' ').toLowerCase().includes(termo));
   const mostrados = verTodos || termo ? todos : todos.slice(0, 15);
   $('lista-gastos').innerHTML = (mostrados.length ? porDia(mostrados) : `<p class="vazio fora">${termo ? 'Nada encontrado.' : 'Nenhum gasto neste mês.'}</p>`)
     + (todos.length > mostrados.length ? `<div class="fora"><button class="f-btn sec-b" onclick="verTodos=true;listarGastos()">Ver todos os ${todos.length}</button></div>` : '');
@@ -531,7 +539,7 @@ function renderLista() {
   // compras: só o que foi comprado no dia a dia, sem os fixos e as parcelas da categoria.
   const { categoria, evento, compras } = telaAtual.arg;
   const ids = compras && new Set((dados.ateAqui.grupos.find(g => !g.evento && g.nome === categoria) || { ids: [] }).ids);
-  const itens = vista.lista.filter(t => t.meio !== 'vr' && (ids ? ids.has(t.id) : categoria ? t.categoria === categoria : t.evento === evento));
+  const itens = vista.lista.filter(t => (ids ? ids.has(t.id) : categoria ? t.categoria === categoria : t.evento === evento));
   const total = itens.reduce((s, t) => s + t.valor, 0), limite = categoria && !compras && vista.atual ? limites[categoria] || 0 : 0;
   const hist = categoria && !compras && dados.categoriasHistorico[categoria];
   const serie = hist ? Object.keys(dados.historico).map(m => ({ rotulo: m, nome: mesDoHistorico(m), valor: hist[m] || 0, atual: m === dados.mes })).slice(-6) : [];
@@ -1017,13 +1025,24 @@ function apagarGasto(id) {
 async function reabrirMes() { if (!vista.atual) vista = montarVista(await api('/meses/' + vista.mes), false); }
 
 // ── Vale ─────────────────────────────────────────────────────
+// Quanto tem, até quando dura e as compras pagas com ele.
+function renderVale() {
+  const v = dados.vr, compras = vista.vale, aberto = v && v.saldo !== null;
+  $('parte-topo').innerHTML = v ? botaoDeCima('Atualizar saldo', 'abrirSaldoVR()') : botaoDeCima('Cadastrar o vale', "openSub('ajustes','Ajustes')");
+  $('parte').innerHTML = `
+    ${v ? cartao(`
+      ${v.estado === 'acaba-antes' ? linha({ cara: 'gauge', nome: 'Para durar até ' + dm(v.proximoEm), sub: `o ritmo atual é de ${brl0(v.porDia)} por dia`, valor: brl0(v.idealPorDia), abaixo: 'por dia' }) : ''}
+      ${linha({ cara: 'calendar-blank', nome: 'Próximo crédito', sub: v.diaConfirmado ? dm(v.proximoEm) : 'falta dizer o dia em Ajustes', valor: brl0(v.proximoValor) })}`) : ''}
+    ${bloco(seletorDeMes('Compras de '), compras.map(t => linhaGasto({ ...t, meio: '' })).join('') || '<p class="vazio">Nenhuma compra com o vale neste mês.</p>', compras.length ? aoLado(brl0(compras.reduce((s, t) => s + t.valor, 0))) : '')}
+    ${aberto ? `<p class="texto-c">O saldo parte do que foi informado em ${dm(v.lidoEm)}${v.creditoEm > v.lidoEm ? `, soma o crédito de ${dm(v.creditoEm)}` : ''} e desconta o que for lançado com o vale.</p>` : ''}`;
+}
 function notaDoVale() {
   const v = dados.vr, notas = [];
   if (v.estado === 'aprendendo') notas.push('Com mais alguns dias de uso eu calculo quando acaba.');
   if (v.estado === 'acaba-antes') notas.push(`Deve acabar em <b>${dm(v.acabaEm)}</b>, ${plural(v.diasSem, 'dia', 'dias')} antes do próximo. Para durar, use até <b>${brl0(v.idealPorDia)}</b> por dia.`);
   if (v.estado === 'dura') notas.push(`No ritmo de ${brl0(v.porDia)} por dia, dura até o próximo crédito.`);
   if (v.estado === 'acabou') notas.push('Até o próximo crédito, mercado e comida saem do cartão.');
-  notas.push(v.diaConfirmado ? `O próximo cai em <b>${dm(v.proximoEm)}</b>, com <b>${brl0(v.proximoValor)}</b>${v.reducao ? `, ${brl0(v.reducao.valor)} a menos que o normal. A previsão do mês já conta com isso` : ''}.` : 'Falta dizer em Ajustes o dia em que ele cai.');
+  notas.push(v.diaConfirmado ? `O próximo cai em <b>${dm(v.proximoEm)}</b>, com <b>${brl0(v.proximoValor)}</b>${v.reducao && v.reducao.em === v.proximoEm ? `, ${brl0(v.reducao.valor)} a menos que o normal. A previsão do mês já conta com isso` : ''}.` : 'Falta dizer em Ajustes o dia em que ele cai.');
   return notas.join(' ');
 }
 function abrirSaldoVR() {
