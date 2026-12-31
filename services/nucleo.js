@@ -27,7 +27,7 @@ function linhasRecorrentes(recorrentes, ajustes, mes) {
       nome: r.descricao, descricao: n ? `${r.descricao} ${n}/${r.parcelas}` : r.descricao,
       valor: real(ajuste === undefined ? r.valor_c : ajuste), categoria: r.categoria, ajustado: ajuste !== undefined,
       // Dia em que a cobrança cai. Fica fora de "data", que é só das compras: isto já está na conta do mês.
-      cobrado: r.dia ? diaNoCiclo(r.dia, mes) : null, avisar: r.avisar, cancelar: r.cancelar, acaba: r.fim === mes,
+      cobrado: r.dia ? diaNoCiclo(r.dia, mes) : null, avisar: r.avisar, cancelar: r.cancelar, acaba: r.fim === mes, ...(r.media ? { media: true } : {}),
     };
   });
 }
@@ -240,10 +240,10 @@ async function apagarBem(id) { await q('DELETE FROM bens WHERE id = $1', [id]); 
 async function getContextoCompleto() {
   const mes = mesAtual(), hoje = hojeISO();
   const { fim } = limitesDoMes(mes);
-  const [dados, ajustes, planejadas, leituras, plano, bens, notas, daAnalise, daConta] = await Promise.all([
+  const [dados, ajustes, planejadas, leituras, plano, bens, notas, daAnalise, daConta, comprados] = await Promise.all([
     carregar(mes), lerConfig('ajustes', {}),
     q("SELECT * FROM planejadas WHERE estado = 'aberta' AND mes >= $1 ORDER BY mes, id", [mes]),
-    q('SELECT * FROM vr_saldos ORDER BY data, id'), lerConfig('plano:' + mes), patrimonio(mes), lerNotas(mes), lerConfig('analise', {}), lerConfig('contas', {}),
+    q('SELECT * FROM vr_saldos ORDER BY data, id'), lerConfig('plano:' + mes), patrimonio(mes), lerNotas(mes), lerConfig('analise', {}), lerConfig('contas', {}), lerConfig('comprados:' + mes, {}),
   ]);
   const metaPadrao = ajustes.meta || 0;
   const brutas = dados.transacoes(mes);
@@ -290,7 +290,7 @@ async function getContextoCompleto() {
     totalGasto, metaEconomia, metaPara: ajustes.metaPara || null, saldoRestante, balanco: P.arred(receita - totalGasto), planejado: P.arred(planejado),
     despesasFixas: secao('fixos'), despesasEssenciais: P.arred(secao('assinaturas') + secao('parcelado')),
     despesasExtras: P.arred(secao('lancado') + secao('provisionados')),
-    provisoes: { itens: provisoes, totalAbatido, descontadoNaPlanilha: totalAbatido },
+    provisoes: { itens: provisoes.map(p => ({ ...p, ...P.faltaComprar(p, brutas, comprados) })), totalAbatido, descontadoNaPlanilha: totalAbatido },
     categorias: porCategoria(linhas), categoriasHistorico, historico,
     transacoes: linhas.filter(t => t.valor !== 0),
     previsao, semana, vr, saidas,
@@ -644,6 +644,14 @@ async function marcarCancelar(id, cancelar) {
   return r.length ? { ok: true } : { ok: false, erro: 'Item não encontrado.' };
 }
 
+/** "Já comprei": o item sai do que falta comprar neste mês. O total da categoria não muda, porque quem desconta é a compra. */
+async function marcarComprado(id, comprado) {
+  if (!(await q("SELECT 1 FROM recorrentes WHERE id = $1 AND tipo = 'provisionados'", [id])).length) return { ok: false, erro: 'Item não encontrado.' };
+  const chave = 'comprados:' + mesAtual();
+  await gravarConfig(chave, { ...await lerConfig(chave, {}), [id]: Boolean(comprado) });
+  return { ok: true };
+}
+
 // Encerra no mês passado: os meses fechados continuam como estavam. Se a cobrança deste mês já
 // caiu, ela fica na conta e o item só sai no mês que vem.
 async function encerrarRecorrente(id) {
@@ -694,5 +702,5 @@ async function estadoCarteira() {
 module.exports = {
   getContextoCompleto, transacoesDoMes, mesDoBanco, patrimonio, salvarBem, guardarPara, apagarBem,
   aplicarPlano, desfazerPlano, criarPlanejada, mudarPlanejada, informarSaldoVR, mudarVR, mudarNotas, mudarAnalise, pagarConta, desfazerConta, salvarCartao,
-  listarRecorrentes, salvarRecorrente, encerrarRecorrente, marcarCancelar, getMetas, setMeta, deleteMeta, anotarCarteira, estadoCarteira,
+  listarRecorrentes, salvarRecorrente, encerrarRecorrente, marcarCancelar, marcarComprado, getMetas, setMeta, deleteMeta, anotarCarteira, estadoCarteira,
 };

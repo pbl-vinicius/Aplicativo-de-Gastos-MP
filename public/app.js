@@ -554,17 +554,32 @@ const abrirEvento = i => openSub('lista', vista.eventos[i].nome, { evento: vista
 // O que já saiu do provisionado de uma categoria, compra por compra, e o que é dela mas fica por fora.
 const abrirProvisao = i => openSub('lista', curta(dados.provisoes.itens[i].categoria), { provisao: dados.provisoes.itens[i].categoria });
 function renderProvisao() {
-  const nome = telaAtual.arg.provisao, it = dados.provisoes.itens.find(i => i.categoria === nome) || { provisao: 0, usado: 0, sobra: 0, compras: [] };
-  const ids = new Set(it.compras), dela = doMes.lista.filter(t => t.categoria === nome && t.secao !== 'provisionados'), passou = it.usado - it.provisao;
+  const nome = telaAtual.arg.provisao, it = dados.provisoes.itens.find(i => i.categoria === nome) || { provisao: 0, usado: 0, sobra: 0, compras: [], falta: [], comprados: [] };
+  const ids = new Set(it.compras), dela = doMes.lista.filter(t => t.categoria === nome && t.secao !== 'provisionados'), passou = it.usado - it.provisao, emFalta = it.falta.reduce((s, f) => s + f.valor, 0);
   const linhas = l => l.map(t => linha({ nome: esc(maiuscula(t.descricao)), sub: [t.quando ? dm(t.quando) : 'todo mês', t.quem === 'Mariana' ? t.quem : '', t.evento].filter(Boolean).map(esc).join(', '), valor: brl(t.valor), acao: t.id ? `abrirEdicao(${t.id})` : `abrirRecorrente(${t.recorrenteId})` })).join('');
   const sairam = dela.filter(t => ids.has(t.id)), fora = dela.filter(t => !ids.has(t.id));
   $('lista-body').innerHTML = `
     <div class="capa">${heroi(esc(telaAtual.titulo), brl0(it.usado), `de ${brl0(it.provisao)} provisionados, ${passou > 0 ? `passou ${brl0(passou)}` : `restam ${brl0(it.sobra)}`}`)}${medidor(it.provisao > 0 ? it.usado / it.provisao * 100 : 0, passou > 0 ? 'ruim' : '')}</div>
     <div>
-      ${bloco('Compras que descontaram', linhas(sairam) || `<p class="vazio">Nenhuma compra em ${nomeMes(doMes.mes)} ainda.</p>`)}
+      ${it.falta.length ? bloco('Falta comprar', it.falta.map(f => linha({ nome: esc(maiuscula(f.nome)), valor: brl(f.valor), classe: 'curta', acao: f.solto ? `abrirRecorrente(${f.id})` : `abrirFalta(${f.id})` })).join('') + (emFalta - it.sobra > 1 ? `<p class="nota">A lista soma ${brl0(emFalta)}, mas só restam ${brl0(it.sobra)} do provisionado.</p>` : ''), aoLado(brl0(emFalta))) : ''}
+      ${bloco('Já comprado', (linhas(sairam) || `<p class="vazio">Nenhuma compra em ${nomeMes(doMes.mes)} ainda.</p>`)
+        + (it.comprados.length ? `<button class="nota da-lista" onclick="abrirComprados()">Saiu da lista: ${esc(emLista(it.comprados.map(c => maiuscula(c.nome))))}. <u>Mudar</u></button>` : ''), sairam.length ? aoLado(brl0(it.usado)) : '')}
       ${fora.length ? bloco('Por fora', linhas(fora) + '<p class="nota">Conta fixa e parcela de compra antiga entram no gasto do mês, mas não descontam do provisionado.</p>') : ''}
     </div>`;
 }
+// A compra que diz o nome do item tira ele da lista sozinha. Quando não diz, eles marcam aqui.
+const provisaoAberta = () => dados.provisoes.itens.find(i => i.categoria === telaAtual.arg.provisao);
+function abrirFalta(id) {
+  const f = provisaoAberta().falta.find(x => x.id === id);
+  abrirFolha('Falta comprar', esc(maiuscula(f.nome)), `
+    <p class="nota">Separado para ${nomeMes(dados.mesChave)}: <b>${brl(f.valor)}</b>. Se vocês já compraram e a compra apareceu com outro nome, marque aqui. Ele sai da lista e o total não muda.</p>
+    <button class="f-btn" onclick="marcarComprado(${id}, true)">Já comprei</button>
+    <button class="f-btn sec-b" onclick="abrirRecorrente(${id})">Mudar valor ou nome</button>`);
+}
+function abrirComprados() {
+  abrirFolha('Já comprado', 'Saiu da lista', provisaoAberta().comprados.map(c => linha({ nome: esc(maiuscula(c.nome)), sub: brl(c.valor), valor: '<i class="chip-mini">Ainda falta</i>', acao: `marcarComprado(${c.id}, false)` })).join(''));
+}
+const marcarComprado = (id, comprado) => gravar(() => api(`/recorrentes/${id}/comprado`, 'POST', { comprado }), comprado ? 'Saiu do que falta comprar' : 'Voltou para o que falta comprar');
 function renderLista() {
   if (telaAtual.arg.provisao) return renderProvisao();
   // compras: só o que foi comprado no dia a dia, sem os fixos e as parcelas da categoria.

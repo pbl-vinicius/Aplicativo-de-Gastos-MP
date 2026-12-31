@@ -448,6 +448,7 @@ if (inbox.noBanco) {
   router.post('/recorrentes', mudar(b => inbox.salvarRecorrente({ ...b, id: undefined })));
   router.patch('/recorrentes/:id', mudar((b, id) => inbox.salvarRecorrente({ ...b, id })));
   router.post('/recorrentes/:id/cancelar', mudar((b, id) => inbox.marcarCancelar(id, b.cancelar)));
+  router.post('/recorrentes/:id/comprado', mudar((b, id) => inbox.marcarComprado(id, b.comprado)));
   router.delete('/recorrentes/:id', mudar((b, id) => inbox.encerrarRecorrente(id)));
 
   router.post('/vr/saldo', mudar(b => inbox.informarSaldoVR(b.valor)));

@@ -346,7 +346,14 @@ test('provisionado pela média refaz o valor sozinho e aceita um valor só deste
   const pedagio = (await pedir('GET', '/recorrentes')).itens.find(x => x.descricao === 'Pedágio'), cheio = (await painel()).totalGasto;
   await pedir('PATCH', `/recorrentes/${pedagio.id}`, { valor: 0, escopo: 'mes' });
   perto((await painel()).totalGasto, cheio - 200);
-  await db.q("DELETE FROM recorrentes_mes WHERE recorrente_id = $1", [pedagio.id]); await db.q("DELETE FROM recorrentes WHERE descricao = 'Pedágio'");
+  await db.q("DELETE FROM recorrentes_mes WHERE recorrente_id = $1", [pedagio.id]);
+  // Marcar como comprado tira da lista do que falta, sem mexer no total.
+  const lazer = async () => (await painel()).provisoes.itens.find(p => p.categoria === 'Lazer');
+  assert.ok((await lazer()).falta.some(f => f.nome === 'Pedágio'));
+  assert.strictEqual((await pedir('POST', `/recorrentes/${pedagio.id}/comprado`, { comprado: true })).status, 200);
+  assert.deepStrictEqual([(await lazer()).falta.some(f => f.nome === 'Pedágio'), (await lazer()).comprados.map(c => c.nome)], [false, ['Pedágio']]);
+  perto((await painel()).totalGasto, cheio);
+  await db.q("DELETE FROM recorrentes WHERE descricao = 'Pedágio'");
   // Um valor só deste mês vale por cima; mudar o nome não mexe na média.
   await pedir('PATCH', `/recorrentes/${r.id}`, { valor: 80, escopo: 'mes', media: false });
   assert.deepStrictEqual([(await achar()).media, (await achar()).soNesteMes, (await achar()).valorNoMes], [true, true, 80]);

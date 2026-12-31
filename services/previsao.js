@@ -42,6 +42,26 @@ function aplicarProvisoes(transacoes) {
 
 const totalDe = transacoes => arred(soma(aplicarProvisoes(transacoes).linhas, t => t.valor));
 
+/**
+ * O que ainda falta comprar de uma categoria provisionada, item por item, pelo preço cheio.
+ * Um item foi comprado quando o nome dele aparece em uma compra do mês, ou quando eles marcam (marcados: { id: true ou false }).
+ * A compra que não diz de qual item é sai do item que segue a média ou, na falta dele, do único da categoria.
+ */
+function faltaComprar({ categoria, sobra, compras }, transacoes, marcados = {}) {
+  const limpo = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/);
+  const itens = transacoes.filter(t => t.secao === 'provisionados' && categoriaDe(t) === categoria && t.valor > 0);
+  const nomes = new Set(transacoes.filter(t => t.id && compras.includes(t.id)).flatMap(t => limpo(t.descricao)));
+  const solto = itens.find(t => t.media) || (itens.length === 1 ? itens[0] : null);
+  const foiComprado = t => marcados[t.recorrenteId] ?? limpo(t.nome).filter(p => p.length > 3).slice(0, 1).some(p => nomes.has(p));
+  const comprados = itens.filter(t => t !== solto && foiComprado(t)), faltam = itens.filter(t => t !== solto && !comprados.includes(t));
+  const resto = arred(sobra - soma(faltam, t => t.valor));
+  const linha = (t, valor = t.valor) => ({ id: t.recorrenteId, nome: t.nome, valor });
+  return {
+    falta: [...faltam.sort((a, b) => b.valor - a.valor).map(t => linha(t)), ...(solto && resto > 0 ? [{ ...linha(solto, resto), solto: true }] : [])],
+    comprados: comprados.map(t => linha(t)),
+  };
+}
+
 // ─── Média por categoria ──────────────────────────────────
 
 /**
@@ -473,5 +493,5 @@ function notarMes({ mesAnterior, total, gasto, antes, grupos, maior }) {
 
 module.exports = {
   PARCELA, arred, soma, fmt0, doDiaADia, categoriaDe, nomeDoMes,
-  aplicarProvisoes, totalDe, comprasSemData, mediasPorCategoria, preverMes, limiteDaSemana, mesmaEpoca, creditoDoMes, folegoDoVR, acharSaidas, aprender, ateAqui, notarMes,
+  aplicarProvisoes, totalDe, faltaComprar, comprasSemData, mediasPorCategoria, preverMes, limiteDaSemana, mesmaEpoca, creditoDoMes, folegoDoVR, acharSaidas, aprender, ateAqui, notarMes,
 };

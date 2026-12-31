@@ -175,3 +175,20 @@ test('média por categoria: só o que foi comprado em cada um dos três últimos
   assert.deepStrictEqual(r, { meses: ['2026-10', '2026-11', '2026-12'], por: { Mercado: 280 } }); // (200 + 90 + 60 + 200 + 260 + 30) / 3
   assert.strictEqual(P.mediasPorCategoria([{ mes: '2026-12', transacoes: [] }], []), null);
 });
+
+test('o que falta comprar: item comprado sai da lista e o resto fecha com o que sobra', () => {
+  const item = (id, nome, valor, media) => ({ data: '', secao: 'provisionados', recorrenteId: id, nome, descricao: nome, valor, categoria: 'Farmácia', ...(media ? { media } : {}) });
+  const nomes = l => l.map(i => [i.nome, i.valor]);
+  const linhas = [item(1, 'Vitamina D', 80), item(2, 'Colírio', 50), item(3, 'Protetor', 0), item(4, 'Outras compras', 200, true),
+    { ...compra('2027-01-26', 60, 'Farmácia', { descricao: 'Kit COLIRIO e gaze 1/3' }), id: 9 }, { ...compra('2027-01-27', 30, 'Farmácia', { descricao: 'Drogaria' }), id: 10 }];
+  const [p] = P.aplicarProvisoes(linhas).itens;
+  const r = P.faltaComprar(p, linhas);
+  assert.deepStrictEqual(nomes(r.falta), [['Vitamina D', 80], ['Outras compras', 160]]); // 330 - 90 = 240
+  assert.deepStrictEqual(nomes(r.comprados), [['Colírio', 50]]);
+  // Marcado na mão, para um lado ou para o outro.
+  const m = P.faltaComprar(p, linhas, { 1: true, 2: false });
+  assert.deepStrictEqual([nomes(m.falta), nomes(m.comprados)], [[['Colírio', 50], ['Outras compras', 190]], [['Vitamina D', 80]]]);
+  // Item sozinho na categoria: qualquer compra dela desconta dele.
+  const so = [item(1, 'Corte', 45), { ...compra('2027-01-26', 20, 'Farmácia', { descricao: 'Barbearia' }), id: 9 }];
+  assert.deepStrictEqual(nomes(P.faltaComprar(P.aplicarProvisoes(so).itens[0], so).falta), [['Corte', 25]]);
+});
