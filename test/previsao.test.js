@@ -20,10 +20,17 @@ test('a compra sai primeiro da provisão da mesma categoria', () => {
   assert.strictEqual(P.totalDe([...linhas, compra('2027-01-27', 100, 'Lazer')]), 500);
 });
 
-test('parcela antiga não gasta a provisão nem conta como dia a dia', () => {
-  const parcela = compra('2027-01-26', 150, 'Mercado', { descricao: 'Fogão 2/5' });
-  assert.strictEqual(P.totalDe([fixo(400, 'Mercado', 'provisionados'), parcela]), 550);
+test('parcela sai do provisionado da categoria, mas não conta como dia a dia', () => {
+  const parcela = compra('2027-01-26', 150, 'Mercado', { descricao: 'Compra do mês 2/5' });
+  assert.strictEqual(P.totalDe([fixo(400, 'Mercado', 'provisionados'), parcela]), 400);
   assert.strictEqual(P.doDiaADia(parcela), false);
+});
+
+test('seguro, parcela grande e parcelado dos fixos não gastam o provisionado', () => {
+  for (const t of [compra('2027-01-26', 250, 'Carro', { descricao: 'Seguro Carro 10/10' }), compra('2027-01-26', 600, 'Carro', { descricao: 'Pneu 1/4' }), { ...fixo(250, 'Carro', 'parcelado'), descricao: 'Som 2/9' }]) {
+    const { itens } = P.aplicarProvisoes([fixo(1000, 'Carro', 'provisionados'), t]);
+    assert.deepStrictEqual([itens[0].usado, itens[0].sobra], [0, 1000], t.descricao);
+  }
 });
 
 test('sem histórico, a previsão segue o ritmo do próprio mês', () => {
@@ -153,17 +160,17 @@ test('compara as compras do mês com o mesmo ponto do mês passado', () => {
   assert.deepStrictEqual(P.notarMes(P.ateAqui({ mes: '2027-01', hoje: '2026-12-25', transacoes: [] })), []);
 });
 
-test('média por categoria: só o dia a dia dos três últimos meses, sem viagem, parcela nem conta fixa', () => {
+test('média por categoria: os três últimos meses com as parcelas, sem viagem, compra grande nem conta fixa', () => {
   const gasto = (data, valor, categoria, descricao = 'compra') => compra(data, valor, categoria, { descricao });
   const compras = m => Array.from({ length: 20 }, (_, i) => gasto(`${m}-${String(i + 1).padStart(2, '0')}`, 10, 'Mercado'));
   const solta = (descricao, valor, categoria = 'Mercado') => ({ data: '', secao: 'fixos', descricao, valor, categoria });
   const meses = [
-    { mes: '2026-08', transacoes: [...compras('2026-08'), solta('Luz', 300), solta('Vendinha', 9)] },
-    { mes: '2026-10', transacoes: [...compras('2026-10'), solta('Luz', 300), solta('Vendinha', 40), solta('Vendinha', 20), solta('Feira', 30), solta('Seguro (5.10)', 500), solta('Fogão 2/3', 500)] },
+    { mes: '2026-08', transacoes: [...compras('2026-08'), solta('Luz', 300), solta('Vendinha', 9), solta('Curso 2/9', 50)] },
+    { mes: '2026-10', transacoes: [...compras('2026-10'), solta('Luz', 300), solta('Vendinha', 40), solta('Vendinha', 20), solta('Feira', 30), solta('Seguro (5.10)', 500), solta('Fogão 2/3', 500), solta('Curso 4/9', 50), solta('Tênis 1/2', 60)] },
     { mes: '2026-11', transacoes: [...compras('2026-11'), { ...gasto('2026-11-05', 900, 'Mercado'), evento: 'Viagem' }, solta('Luz', 300)] },
-    { mes: '2026-12', transacoes: [...compras('2026-12'), gasto('2026-12-20', 60, 'Mercado'), gasto('2026-12-21', 900, 'Mercado', 'TV 1/3'), solta('Internet', 100)] },
+    { mes: '2026-12', transacoes: [...compras('2026-12'), gasto('2026-12-20', 60, 'Mercado'), gasto('2026-12-21', 900, 'Mercado', 'TV 1/3'), gasto('2026-12-22', 30, 'Mercado', 'Panela 1/3'), gasto('2026-12-23', 90, 'Mercado', 'Seguro 9/10'), solta('Internet', 100)] },
   ];
   const r = P.mediasPorCategoria(meses, [solta('Internet', 100)]);
-  assert.deepStrictEqual(r, { meses: ['2026-10', '2026-11', '2026-12'], por: { Mercado: 250 } }); // (200 + 90 + 200 + 260) / 3
+  assert.deepStrictEqual(r, { meses: ['2026-10', '2026-11', '2026-12'], por: { Mercado: 280 } }); // (200 + 90 + 60 + 200 + 260 + 30) / 3
   assert.strictEqual(P.mediasPorCategoria([{ mes: '2026-12', transacoes: [] }], []), null);
 });

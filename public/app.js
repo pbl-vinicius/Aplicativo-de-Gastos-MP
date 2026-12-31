@@ -1308,7 +1308,7 @@ const temMedia = r => r.pelaMedia && !r.futuro && r.fim !== dados.mesChave && (r
 function notaDaMedia(r) {
   const m = r.pelaMedia, nomes = m.meses.map(x => nomeMes(x)), categoria = curta(r.categoria);
   const outros = m.categoria - m.valor > 10 ? ` Os outros itens da categoria já cobrem uma parte, então este fica em <b>${brl0(m.valor)}</b>.` : '';
-  return `Vocês gastam <b>${brl0(m.categoria)}</b> por mês em ${esc(categoria)}, pela média de ${emLista(nomes)}, sem viagem nem festa.${outros} O app refaz a conta a cada mês.`;
+  return `Vocês gastam <b>${brl0(m.categoria)}</b> por mês em ${esc(categoria)}, pela média de ${emLista(nomes)}, com as parcelas e sem viagem nem festa.${outros} O app refaz a conta a cada mês.`;
 }
 function formularioDaMedia() {
   const media = valorSeg('r-media') === 'media', r = recorrentes.find(x => x.id === itemAberto);
