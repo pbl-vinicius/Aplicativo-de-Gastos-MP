@@ -57,12 +57,13 @@ async function carregar(mes) {
   const aberto = mesAtual(), fechados = meses.filter(m => m < aberto).map(m => ({ mes: m, transacoes: [...linhasRecorrentes(despesas, mapaAjustes, m), ...porMes.get(m)] }));
   let guardadas;
   const medias = () => (guardadas === undefined ? guardadas = P.mediasPorCategoria(fechados, linhasRecorrentes(despesas, mapaAjustes, aberto)) : guardadas);
-  // O que falta provisionar para a categoria chegar à média, já contando os itens dela que têm valor fixo.
+  // O que falta provisionar para a categoria chegar à média, já contando os itens dela que têm valor fixo. Vale o preço
+  // normal deles: o item zerado neste mês, porque já foi comprado antes, diminui o total em vez de virar outra compra.
   const pelaMedia = (r, m) => {
     const media = medias();
     if (!media) return null;
     const irmaos = despesas.filter(x => x.tipo === 'provisionados' && x.id !== r.id && x.categoria === r.categoria && valeNoMes(x, m));
-    const fixo = P.soma(irmaos.filter(x => !x.media), x => real(mapaAjustes.get(`${x.id}|${m}`) ?? x.valor_c));
+    const fixo = P.soma(irmaos.filter(x => !x.media), x => real(x.valor_c));
     return Math.max(0, (media.por[r.categoria] || 0) - fixo) / (1 + irmaos.filter(x => x.media).length);
   };
   // Mês fechado: o provisionado que sobrou não foi gasto, então sai da conta. Do mês aberto em diante, vale a média.

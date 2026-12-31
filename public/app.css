@@ -174,7 +174,7 @@ span.partes { display: flex; } .da-analise .partes { margin: 22px 0 10px; }
 .pontas { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--cinza); margin-top: 7px; }
 .meta-l { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 0; }
 .meta-l > div { flex: 1; min-width: 0; } .dentro-de { margin-left: 54px; } .dentro-de .linha { min-height: 0; padding: 9px 0; }
-.meta-l .cima { display: flex; justify-content: space-between; gap: 12px; font-weight: 500; margin-bottom: 9px; } .meta-l .cima span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .meta-l .cima b { white-space: nowrap; }
+.meta-l .cima { display: flex; justify-content: space-between; gap: 12px; font-weight: 500; margin-bottom: 9px; } .meta-l .cima span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .meta-l .cima b { white-space: nowrap; } .meta-l .cima .ic { display: inline-block; width: 13px; height: 13px; margin-left: 4px; vertical-align: -1px; color: var(--cinza); } .capa > .medidor { margin: 16px var(--lado) 4px; }
 
 /* Metas: a ilustração manda no cartão */
 .fila { display: flex; gap: var(--borda); margin: var(--borda) 0 0; padding: 0 var(--borda); overflow: auto hidden; scroll-snap-type: x mandatory; scroll-padding: 0 var(--borda); scrollbar-width: none; }

@@ -327,7 +327,7 @@ test('provisionado pela média refaz o valor sozinho e aceita um valor só deste
   const anteriores = ['2026-11', '2026-12', '2027-01'];
   for (const [i, m] of anteriores.entries()) for (let n = 1; n < 23; n++) await db.q("INSERT INTO gastos (mes, data, descricao, valor_c, categoria, secao, origem) VALUES ($1, $2, 'Posto', $3, 'Lazer', 'lancado', 'teste')", [m, `${m}-${String(n).padStart(2, '0')}`, 2000 + i * 200]);
   // Viagem e parcela não são o mês normal.
-  await db.q("INSERT INTO gastos (mes, data, descricao, valor_c, categoria, secao, origem, evento) VALUES ('2027-01', '2027-01-12', 'Posto na estrada', 90000, 'Lazer', 'lancado', 'teste', 'Viagem'), ('2027-01', '2027-01-12', 'Pneu 1/3', 80000, 'Lazer', 'lancado', 'teste', '')");
+  await db.q("INSERT INTO gastos (mes, data, descricao, valor_c, categoria, secao, origem, evento) VALUES ('2027-01', '2027-01-12', 'Posto na estrada', 90000, 'Lazer', 'lancado', 'teste', 'Viagem'), ('2027-01', '2027-01-12', 'Pneu 2/3', 80000, 'Lazer', 'lancado', 'teste', '')");
   await pedir('POST', '/recorrentes', { tipo: 'provisionados', descricao: 'Combustível', valor: 100, categoria: 'Lazer' });
   const r = await achar(), antes = await painel();
   assert.deepStrictEqual([r.media, r.pelaMedia.meses], [false, anteriores]);
@@ -341,6 +341,12 @@ test('provisionado pela média refaz o valor sozinho e aceita um valor só deste
   await pedir('POST', '/recorrentes', { tipo: 'provisionados', descricao: 'Revisão', valor: 200, categoria: 'Lazer' });
   assert.ok(Math.abs((await achar()).valorNoMes - (media - 200)) <= 10);
   await db.q("DELETE FROM recorrentes WHERE descricao = 'Revisão'");
+  // Já comprado para este mês: o item zerado diminui o total, não vira espaço para outra compra.
+  await pedir('POST', '/recorrentes', { tipo: 'provisionados', descricao: 'Pedágio', valor: 200, categoria: 'Lazer' });
+  const pedagio = (await pedir('GET', '/recorrentes')).itens.find(x => x.descricao === 'Pedágio'), cheio = (await painel()).totalGasto;
+  await pedir('PATCH', `/recorrentes/${pedagio.id}`, { valor: 0, escopo: 'mes' });
+  perto((await painel()).totalGasto, cheio - 200);
+  await db.q("DELETE FROM recorrentes_mes WHERE recorrente_id = $1", [pedagio.id]); await db.q("DELETE FROM recorrentes WHERE descricao = 'Pedágio'");
   // Um valor só deste mês vale por cima; mudar o nome não mexe na média.
   await pedir('PATCH', `/recorrentes/${r.id}`, { valor: 80, escopo: 'mes', media: false });
   assert.deepStrictEqual([(await achar()).media, (await achar()).soNesteMes, (await achar()).valorNoMes], [true, true, 80]);

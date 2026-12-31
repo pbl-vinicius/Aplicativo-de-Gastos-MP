@@ -535,7 +535,22 @@ function lerColuna(id, i) {
 const mesDoHistorico = curto => MESES.find(m => m.startsWith(curto.slice(0, 3).toLowerCase())) || curto;
 const abrirCategoria = i => openSub('lista', curta(vista.cats[i].nome), { categoria: vista.cats[i].nome });
 const abrirEvento = i => openSub('lista', vista.eventos[i].nome, { evento: vista.eventos[i].nome });
+// O que já saiu do provisionado de uma categoria, compra por compra, e o que é dela mas fica por fora.
+const abrirProvisao = i => openSub('lista', curta(dados.provisoes.itens[i].categoria), { provisao: dados.provisoes.itens[i].categoria });
+function renderProvisao() {
+  const nome = telaAtual.arg.provisao, it = dados.provisoes.itens.find(i => i.categoria === nome) || { provisao: 0, usado: 0, sobra: 0, compras: [] };
+  const ids = new Set(it.compras), dela = doMes.lista.filter(t => t.categoria === nome && t.secao !== 'provisionados'), passou = it.usado - it.provisao;
+  const linhas = l => l.map(t => linha({ nome: esc(maiuscula(t.descricao)), sub: [t.quando ? dm(t.quando) : 'todo mês', t.quem === 'Mariana' ? t.quem : '', t.evento].filter(Boolean).map(esc).join(', '), valor: brl(t.valor), acao: t.id ? `abrirEdicao(${t.id})` : `abrirRecorrente(${t.recorrenteId})` })).join('');
+  const sairam = dela.filter(t => ids.has(t.id)), fora = dela.filter(t => !ids.has(t.id));
+  $('lista-body').innerHTML = `
+    <div class="capa">${heroi(esc(telaAtual.titulo), brl0(it.usado), `de ${brl0(it.provisao)} provisionados, ${passou > 0 ? `passou ${brl0(passou)}` : `restam ${brl0(it.sobra)}`}`)}${medidor(it.provisao > 0 ? it.usado / it.provisao * 100 : 0, passou > 0 ? 'ruim' : '')}</div>
+    <div>
+      ${bloco('Compras que descontaram', linhas(sairam) || `<p class="vazio">Nenhuma compra em ${nomeMes(doMes.mes)} ainda.</p>`)}
+      ${fora.length ? bloco('Por fora', linhas(fora) + '<p class="nota">Conta fixa e parcela de compra antiga entram no gasto do mês, mas não descontam do provisionado.</p>') : ''}
+    </div>`;
+}
 function renderLista() {
+  if (telaAtual.arg.provisao) return renderProvisao();
   // compras: só o que foi comprado no dia a dia, sem os fixos e as parcelas da categoria.
   const { categoria, evento, compras } = telaAtual.arg;
   const ids = compras && new Set((dados.ateAqui.grupos.find(g => !g.evento && g.nome === categoria) || { ids: [] }).ids);
@@ -659,8 +674,8 @@ function itensDeLimite() {
   }).sort((a, b) => (b.limite > 0) - (a.limite > 0) || (a.limite > 0 ? b.pct - a.pct : b.gasto - a.gasto));
 }
 // Nome, valor e barra: limites, provisionados e cortes do plano.
-function progresso({ cara, nome, valor, pct, ruim, esquerda, direita, acao }) {
-  const corpo = `${bola(cara)}<div><div class="cima"><span>${esc(curta(nome))}</span><b>${brl0(valor)}</b></div>${pct === null ? '' : medidor(pct, ruim ? 'ruim' : '')}<div class="pontas"><span>${esquerda}</span><span>${direita}</span></div></div>`;
+function progresso({ cara, nome, valor, pct, ruim, esquerda, direita, acao, seta }) {
+  const corpo = `${bola(cara)}<div><div class="cima"><span>${esc(curta(nome))}${seta ? SETA : ''}</span><b>${brl0(valor)}</b></div>${pct === null ? '' : medidor(pct, ruim ? 'ruim' : '')}<div class="pontas"><span>${esquerda}</span><span>${direita}</span></div></div>`;
   return acao ? `<button class="meta-l" onclick="${acao}">${corpo}</button>` : `<div class="meta-l">${corpo}</div>`;
 }
 function renderLimites() {
@@ -1308,7 +1323,7 @@ const temMedia = r => r.pelaMedia && !r.futuro && r.fim !== dados.mesChave && (r
 function notaDaMedia(r) {
   const m = r.pelaMedia, nomes = m.meses.map(x => nomeMes(x)), categoria = curta(r.categoria);
   const outros = m.categoria - m.valor > 10 ? ` Os outros itens da categoria já cobrem uma parte, então este fica em <b>${brl0(m.valor)}</b>.` : '';
-  return `Vocês gastam <b>${brl0(m.categoria)}</b> por mês em ${esc(categoria)}, pela média de ${emLista(nomes)}, com as parcelas e sem viagem nem festa.${outros} O app refaz a conta a cada mês.`;
+  return `Vocês compram <b>${brl0(m.categoria)}</b> por mês em ${esc(categoria)}, pela média de ${emLista(nomes)}. Não entram parcela de compra antiga, viagem nem festa.${outros} O app refaz a conta a cada mês.`;
 }
 function formularioDaMedia() {
   const media = valorSeg('r-media') === 'media', r = recorrentes.find(x => x.id === itemAberto);
@@ -1331,11 +1346,11 @@ const linhaDaProvisao = (it, acao) => {
 function renderProvisionados() {
   const itens = doTipo('provisionados'), vem = itens.filter(r => r.futuro), linhaDe = r => linha({
     nome: esc(maiuscula(r.descricao)), valor: brl0(valorAtual(r)), acao: `abrirRecorrente(${r.id})`,
-    sub: r.futuro ? (r.fim === r.inicio ? 'só em ' : 'a partir de ') + mesAno(r.inicio) : r.fim === dados.mesChave ? 'só em ' + nomeMes(dados.mesChave) : r.fim ? 'até ' + mesAno(r.fim) : r.media ? (r.soNesteMes ? 'valor só de ' + nomeMes(dados.mesChave) + ', depois volta à média' : r.pelaMedia && r.pelaMedia.meses.length > 1 ? `média dos últimos ${r.pelaMedia.meses.length} meses` : 'média do último mês') : 'todo mês',
+    sub: r.futuro ? (r.fim === r.inicio ? 'só em ' : 'a partir de ') + mesAno(r.inicio) : r.soNesteMes && !r.valorNoMes ? 'já comprado para ' + nomeMes(dados.mesChave) : r.fim === dados.mesChave ? 'só em ' + nomeMes(dados.mesChave) : r.fim ? 'até ' + mesAno(r.fim) : r.media ? (r.soNesteMes ? 'valor só de ' + nomeMes(dados.mesChave) + ', depois volta à média' : r.pelaMedia && r.pelaMedia.meses.length > 1 ? `média dos últimos ${r.pelaMedia.meses.length} meses` : 'média do último mês') : 'todo mês',
   });
   $('parte-topo').innerHTML = botaoDeCima('Adicionar', "abrirGasto('prov')");
-  $('parte').innerHTML = dados.provisoes.itens.map(it => {
-    const p = linhaDaProvisao(it);
+  $('parte').innerHTML = dados.provisoes.itens.map((it, i) => {
+    const p = { ...linhaDaProvisao(it, `abrirProvisao(${i})`), seta: true };
     return `<section class="cartao">${progresso(p)}<div class="dentro-de">${itens.filter(r => !r.futuro && (r.categoria || 'Sem categoria') === it.categoria).map(linhaDe).join('')}</div></section>`;
   }).join('') + (vem.length ? bloco('Mais para frente', vem.map(linhaDe).join('')) : '')
     || cartao('<p class="vazio">Sabe que um gasto vem aí? Coloque aqui e ele já sai do que dá para gastar.</p>');

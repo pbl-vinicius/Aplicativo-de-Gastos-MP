@@ -14,26 +14,25 @@ const soma = (lista, f = x => x) => lista.reduce((s, x) => s + f(x), 0);
 // Compra do dia a dia: tem data e não é parcela de compra antiga.
 const doDiaADia = t => Boolean(t.data) && t.secao === 'lancado' && !PARCELA.test(String(t.descricao || '').trim());
 const categoriaDe = t => String(t.categoria || '').trim() || 'Sem categoria';
-// O que sai do provisionado: as compras do dia a dia e as parcelas de uma compra comum. Ficam por fora o seguro,
-// a parcela grande, que não se repete, e o que está cadastrado nos Fixos como parcelado, que já tem o lugar dele na conta.
-const GRANDE = 300;
-const parcelaComum = t => t.valor < GRANDE && !/\bseguro\b/i.test(t.descricao);
-const usaProvisao = t => doDiaADia(t) || (Boolean(t.data) && t.secao === 'lancado' && parcelaComum(t));
+// O provisionado é o que se vai comprar no mês. Então só sai dele a compra feita no mês: à vista ou a primeira parcela.
+// Da segunda parcela em diante é compra antiga: conta no mês, por fora. O seguro é conta fixa, também fica por fora.
+const compradaAgora = t => /\s+0?1\s*\/\s*\d{1,2}$/.test(String(t.descricao || '').trim()) && !/\bseguro\b/i.test(t.descricao);
+const usaProvisao = t => doDiaADia(t) || (Boolean(t.data) && t.secao === 'lancado' && compradaAgora(t));
 
 // ─── Provisões ────────────────────────────────────────────
-// A provisão é dinheiro reservado: a compra real da mesma categoria sai dela primeiro, à vista ou em parcelas.
-// Devolve as linhas do mês com cada provisão já reduzida ao que ainda não foi usado.
+// A provisão é dinheiro reservado: a compra real da mesma categoria sai dela primeiro.
+// Devolve as linhas do mês com cada provisão já reduzida ao que ainda não foi usado, e em cada item quais compras a usaram.
 function aplicarProvisoes(transacoes) {
-  const provisao = new Map(), usado = new Map();
+  const provisao = new Map(), usado = new Map(), compras = new Map();
   transacoes.forEach(t => {
     const cat = categoriaDe(t);
     if (t.secao === 'provisionados') provisao.set(cat, (provisao.get(cat) || 0) + t.valor);
-    else if (usaProvisao(t)) usado.set(cat, (usado.get(cat) || 0) + t.valor);
+    else if (usaProvisao(t)) { usado.set(cat, (usado.get(cat) || 0) + t.valor); compras.set(cat, [...(compras.get(cat) || []), t.id]); }
   });
   const itens = [...provisao].map(([categoria, p]) => {
     const u = Math.max(0, usado.get(categoria) || 0);
     const abatido = Math.min(p, u);
-    return { categoria, provisao: arred(p), usado: arred(u), abatido: arred(abatido), sobra: arred(p - abatido) };
+    return { categoria, provisao: arred(p), usado: arred(u), abatido: arred(abatido), sobra: arred(p - abatido), compras: compras.get(categoria) || [] };
   }).sort((a, b) => b.provisao - a.provisao);
   const sobraDe = new Map(itens.map(i => [i.categoria, i.provisao > 0 ? i.sobra / i.provisao : 0]));
   const linhas = transacoes.map(t => (t.secao === 'provisionados'
@@ -49,7 +48,7 @@ const totalDe = transacoes => arred(soma(aplicarProvisoes(transacoes).linhas, t 
  * Compras sem data que vieram da planilha no meio dos fixos: valem como dia a dia se o nome só aparece em um mês,
  * ou mais de uma vez no mesmo mês, porque conta fixa vem uma vez só.
  * meses: os anteriores, com { transacoes }. atuais: as linhas do mês aberto, cujos fixos são fixos de verdade.
- * As parcelas só entram com comParcelas, e sem olhar o número: a que aparece em vários meses estava nos parcelados.
+ * Com comParcelas entra também a primeira parcela, se a compra não aparece em outros meses (aí estava nos parcelados).
  */
 function comprasSemData(meses, atuais = [], comParcelas = false) {
   const chamar = t => String(t.nome || t.descricao).trim().replace(PARCELA, ' n/m').toLowerCase(), mesesDe = {};
@@ -58,7 +57,7 @@ function comprasSemData(meses, atuais = [], comParcelas = false) {
   return m => {
     const soltas = m.transacoes.filter(t => t.secao === 'fixos' && !t.data && t.valor > 0), vezes = {};
     soltas.forEach(t => { vezes[chamar(t)] = (vezes[chamar(t)] || 0) + 1; });
-    return soltas.filter(t => !t.evento && (mesesDe[chamar(t)] < 2 || vezes[chamar(t)] > 1) && !/\(\d+[./]\d+\)$/.test(t.descricao) && (!PARCELA.test(t.descricao) || (comParcelas && parcelaComum(t))));
+    return soltas.filter(t => !t.evento && (mesesDe[chamar(t)] < 2 || vezes[chamar(t)] > 1) && !/\(\d+[./]\d+\)$/.test(t.descricao) && (!PARCELA.test(t.descricao) || (comParcelas && compradaAgora(t))));
   };
 }
 
@@ -147,7 +146,7 @@ function preverMes({ mes, hoje, transacoes, anteriores = [], receita, meta, plan
   const compras = transacoes.filter(t => doDiaADia(t) && t.data <= hoje);
   const referencias = mesesDeReferencia(anteriores);
 
-  const corte = Math.max(GRANDE, 5 * mediana([...compras, ...referencias.flatMap(m => m.compras)].map(t => t.valor)));
+  const corte = Math.max(300, 5 * mediana([...compras, ...referencias.flatMap(m => m.compras)].map(t => t.valor)));
   const atual = ritmoPorCategoria(compras, dia, corte);
   const historico = {};
   referencias.forEach(m => {
