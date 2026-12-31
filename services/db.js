@@ -43,6 +43,8 @@ ALTER TABLE recorrentes ADD COLUMN IF NOT EXISTS dia INTEGER;
 ALTER TABLE recorrentes ADD COLUMN IF NOT EXISTS cancelar BOOLEAN NOT NULL DEFAULT false;
 -- como o item é pago: ver services/contas.js
 ALTER TABLE recorrentes ADD COLUMN IF NOT EXISTS avisar TEXT;
+-- provisionado que acompanha a média da categoria nos últimos meses, em vez de um valor fixo
+ALTER TABLE recorrentes ADD COLUMN IF NOT EXISTS media BOOLEAN NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS recorrentes_mes (
   recorrente_id INTEGER NOT NULL REFERENCES recorrentes(id) ON DELETE CASCADE,
   mes TEXT NOT NULL,

@@ -5,7 +5,7 @@
  * fechado, porque o mês em curso ainda não mostra o tamanho do hábito. Só funções puras.
  */
 
-const { PARCELA, doDiaADia, categoriaDe, nomeDoMes, arred, soma, fmt0 } = require('./previsao');
+const { doDiaADia, comprasSemData, categoriaDe, nomeDoMes, arred, soma, fmt0 } = require('./previsao');
 const { olharAssinaturas, PRECOS_DE, logoDe, brl } = require('./trocas');
 
 const vezes = n => (n === 1 ? '1 vez' : `${n} vezes`);
@@ -44,10 +44,7 @@ function analisar({ hoje, transacoes, anteriores = [], vr = null, ocultas = [], 
     const vagas = olhar(compras.filter(t => ESTACIONAR.test(t.descricao)), 5);
     if (vagas && vagas.v >= 80) cortar.push({ chave: 'cortar:estacionamento', icone: 'car-profile', titulo: 'Estacionamento', sub: `${vezes(vagas.n)} ${em}, ${fmt0(vagas.v)}`, economia: arred(vagas.v / 2), teto: arred(vagas.v / 2), detalhe: `Foram ${vezes(vagas.n)} ${em}, perto de ${fmt0(vagas.v / vagas.n)} em cada uma. A conta aqui é cortar metade: juntar as idas ao shopping num dia só ou ir de aplicativo quando for rápido.` });
     // Nos meses que vieram da planilha há compras sem data no meio dos fixos. Sem elas a média ficaria baixa demais.
-    const chamar = t => String(t.nome || t.descricao).toLowerCase(), mesesDe = {};
-    anteriores.forEach(m => new Set(m.transacoes.filter(t => t.secao !== 'lancado').map(chamar)).forEach(n => { mesesDe[n] = (mesesDe[n] || 0) + 1; }));
-    transacoes.filter(t => t.secao !== 'lancado').forEach(t => { mesesDe[chamar(t)] = 2; });
-    const semData = m => m.transacoes.filter(t => t.secao === 'fixos' && !t.data && !t.evento && t.valor > 0 && mesesDe[chamar(t)] < 2 && !PARCELA.test(t.descricao));
+    const semData = comprasSemData(anteriores, transacoes);
     const porCategoria = m => [...doMes(m), ...semData(m)].filter(t => !ESTACIONAR.test(t.descricao)).reduce((o, t) => { const c = categoriaDe(t); o[c] = (o[c] || 0) + t.valor; return o; }, {});
     const meses = recentes.map(porCategoria), agora = meses[meses.length - 1];
     if (meses.length >= 2) Object.entries(agora).filter(([c]) => !NAO_CORTAR.test(c)).forEach(([c, v]) => {

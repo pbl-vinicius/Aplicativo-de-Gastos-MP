@@ -14,6 +14,7 @@ const HISTORICO = 12;
 
 // ─── Fixos, assinaturas, provisões, parcelas e renda ──────
 
+const emDezenas = v => Math.round(v / 10) * 10; // é uma estimativa: centavos dariam uma precisão que não existe
 const valeNoMes = (r, mes) => r.inicio <= mes && (!r.fim || r.fim >= mes);
 const parcelaNoMes = (r, mes) => (r.parcelas ? r.parcela_inicial + distanciaMeses(r.inicio, mes) : null);
 
@@ -53,10 +54,28 @@ async function carregar(mes) {
     else porMes.get(g.mes).push(t);
   });
   const metaDe = new Map(metas.map(m => [m.mes, real(m.valor_c)]));
+  const aberto = mesAtual(), fechados = meses.filter(m => m < aberto).map(m => ({ mes: m, transacoes: [...linhasRecorrentes(despesas, mapaAjustes, m), ...porMes.get(m)] }));
+  let guardadas;
+  const medias = () => (guardadas === undefined ? guardadas = P.mediasPorCategoria(fechados, linhasRecorrentes(despesas, mapaAjustes, aberto)) : guardadas);
+  // O que falta provisionar para a categoria chegar à média, já contando os itens dela que têm valor fixo.
+  const pelaMedia = (r, m) => {
+    const media = medias();
+    if (!media) return null;
+    const irmaos = despesas.filter(x => x.tipo === 'provisionados' && x.id !== r.id && x.categoria === r.categoria && valeNoMes(x, m));
+    const fixo = P.soma(irmaos.filter(x => !x.media), x => real(mapaAjustes.get(`${x.id}|${m}`) ?? x.valor_c));
+    return Math.max(0, (media.por[r.categoria] || 0) - fixo) / (1 + irmaos.filter(x => x.media).length);
+  };
+  // Mês fechado: o provisionado que sobrou não foi gasto, então sai da conta. Do mês aberto em diante, vale a média.
+  const fixosDe = m => {
+    if (m < aberto) return linhasRecorrentes(despesas, mapaAjustes, m).filter(t => t.secao !== 'provisionados');
+    const comMedia = new Map(mapaAjustes);
+    despesas.filter(r => r.media && !mapaAjustes.has(`${r.id}|${m}`)).forEach(r => { const v = pelaMedia(r, m); if (v !== null) comMedia.set(`${r.id}|${m}`, cent(emDezenas(v))); });
+    return linhasRecorrentes(despesas, comMedia, m);
+  };
   return {
-    meses, vr,
-    transacoes: m => [...linhasRecorrentes(despesas, mapaAjustes, m), ...porMes.get(m)],
-    fixosDe: m => linhasRecorrentes(despesas, mapaAjustes, m),
+    meses, vr, fixosDe,
+    transacoes: m => [...fixosDe(m), ...porMes.get(m)],
+    media: r => { const v = pelaMedia(r, mes); return v === null ? null : { valor: emDezenas(v), categoria: medias().por[r.categoria] || 0, meses: medias().meses }; },
     rendas: m => linhasRecorrentes(rendas, mapaAjustes, m),
     receita: m => P.arred(P.soma(linhasRecorrentes(rendas, mapaAjustes, m), r => r.valor)),
     meta: (m, padrao) => (metaDe.has(m) ? metaDe.get(m) : padrao),
@@ -533,16 +552,19 @@ async function mudarVR({ valor, dia, mes, valorDoMes, dataDoMes }) {
 // ─── Fixos e renda ────────────────────────────────────────
 
 async function listarRecorrentes(mes = mesAtual()) {
-  const [linhas, ajustes] = await Promise.all([
+  const [linhas, ajustes, dados] = await Promise.all([
     q('SELECT * FROM recorrentes WHERE fim IS NULL OR fim >= $1 ORDER BY tipo, inicio, valor_c DESC', [mes]),
-    q('SELECT * FROM recorrentes_mes WHERE mes = $1', [mes]),
+    q('SELECT * FROM recorrentes_mes WHERE mes = $1', [mes]), carregar(mes),
   ]);
+  const noMes = new Map(dados.fixosDe(mes).map(t => [t.recorrenteId, t.valor]));
   const ajuste = new Map(ajustes.map(a => [a.recorrente_id, a.valor_c]));
   return linhas.map(r => ({
     id: r.id, tipo: r.tipo, descricao: r.descricao, valor: real(r.valor_c), categoria: r.categoria, inicio: r.inicio, fim: r.fim,
     parcela: r.inicio <= mes ? parcelaNoMes(r, mes) : null, parcelas: r.parcelas,
-    valorNoMes: ajuste.has(r.id) ? real(ajuste.get(r.id)) : null, futuro: r.inicio > mes,
-    dia: r.dia, cobrado: r.dia ? diaNoCiclo(r.dia, r.inicio > mes ? r.inicio : mes) : null, cancelar: r.cancelar, avisar: !r.avisar ? 'fatura' : r.avisar === SEM_AVISO ? 'sem' : 'aviso',
+    valorNoMes: ajuste.has(r.id) ? real(ajuste.get(r.id)) : r.media && noMes.has(r.id) ? noMes.get(r.id) : null, futuro: r.inicio > mes,
+    dia: r.dia, cobrado: r.dia ? diaNoCiclo(r.dia, r.inicio > mes ? r.inicio : mes) : null, cancelar: r.cancelar,
+    ...(r.tipo === 'provisionados' ? { media: r.media, soNesteMes: ajuste.has(r.id), pelaMedia: dados.media(r) } : {}),
+    avisar: !r.avisar ? 'fatura' : r.avisar === SEM_AVISO ? 'sem' : 'aviso',
   }));
 }
 
@@ -555,7 +577,7 @@ const TIPOS = ['fixos', 'assinaturas', 'provisionados', 'parcelado', 'renda'];
  */
 // Como o item é pago: 'aviso' (na mão, com lembrete), 'sem' (por fora, sem lembrete) ou 'fatura' (cai no cartão).
 const comoAvisar = como => (como === 'aviso' ? hojeISO() : como === SEM_AVISO ? SEM_AVISO : null);
-async function salvarRecorrente({ id, tipo, descricao, valor, categoria, inicio, fim, dia, avisar, escopo, mes: mesPedido, parcelas, parcelaAtual }) {
+async function salvarRecorrente({ id, tipo, descricao, valor, categoria, inicio, fim, dia, avisar, media, escopo, mes: mesPedido, parcelas, parcelaAtual }) {
   const mes = mesAtual(), v = Number(valor);
   if (!Number.isFinite(v) || v < 0) return { ok: false, erro: 'Valor inválido.' };
   const nome = String(descricao || '').replace(/\s+/g, ' ').trim().slice(0, 60);
@@ -574,14 +596,22 @@ async function salvarRecorrente({ id, tipo, descricao, valor, categoria, inicio,
     if (avisar !== undefined) r.avisar = avisar === 'aviso' && r.avisar && r.avisar !== SEM_AVISO && r.dia ? r.avisar : comoAvisar(avisar);
     if (dia !== undefined) r.dia = noDia;
     await q('UPDATE recorrentes SET dia = $2, avisar = $3 WHERE id = $1', [id, r.dia, r.avisar]);
+    // Parcelado: o fim vem do número de parcelas, não do formulário.
+    const novoFim = r.parcelas ? r.fim : fim === undefined ? r.fim : ultimo;
+    // Pela média o valor não se digita. Um valor só para este mês continua valendo por cima dela.
+    if (r.tipo === 'provisionados' && (media === undefined ? r.media && escopo !== 'mes' : media === true)) {
+      if (!(cat || r.categoria)) return { ok: false, erro: 'Escolha a categoria: a média é dela.' };
+      await q('UPDATE recorrentes SET descricao = $2, categoria = $3, fim = $4, media = true WHERE id = $1', [id, nome || r.descricao, cat || r.categoria, novoFim]);
+      await q('DELETE FROM recorrentes_mes WHERE recorrente_id = $1 AND mes >= $2', [id, mes]);
+      return { ok: true };
+    }
     if (escopo === 'mes') {
       const alvo = mesPedido || mes;
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(alvo) || !valeNoMes(r, alvo)) return { ok: false, erro: 'Esse item não vale nesse mês.' };
       await q('INSERT INTO recorrentes_mes (recorrente_id, mes, valor_c) VALUES ($1, $2, $3) ON CONFLICT (recorrente_id, mes) DO UPDATE SET valor_c = $3', [id, alvo, cent(v)]);
       return { ok: true };
     }
-    // Parcelado: o fim vem do número de parcelas, não do formulário.
-    const novoFim = r.parcelas ? r.fim : fim === undefined ? r.fim : ultimo;
+    if (r.media) await q('UPDATE recorrentes SET media = false WHERE id = $1', [id]);
     if (r.inicio < mes && cent(v) !== r.valor_c) {
       await q('UPDATE recorrentes SET fim = $2 WHERE id = $1', [id, somarMeses(mes, -1)]);
       const [novo] = await q(`INSERT INTO recorrentes (tipo, descricao, valor_c, categoria, inicio, fim, parcela_inicial, parcelas, dia, cancelar, avisar) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,

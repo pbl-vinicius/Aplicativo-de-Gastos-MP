@@ -936,6 +936,7 @@ function escolherSeg(id, v) {
   $(id).dataset.valor = v;
   $(id).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   if (id === 'g-modo' || id === 'g-quando') formularioDoGasto();
+  if (id === 'r-media') formularioDaMedia();
 }
 const valorSeg = id => $(id).dataset.valor;
 
@@ -1270,21 +1271,26 @@ function renderFixos() {
 }
 const PAGAMENTOS = [['aviso', 'Com aviso'], ['fatura', 'Na fatura'], ['sem', 'Sem aviso']];
 const campoAviso = atual => seg('r-avisar', 'Como vocês pagam', PAGAMENTOS, atual) + '<p class="nota">Com aviso: lembra 3 dias antes e só para quando alguém confirma. Na fatura: já cai no cartão.</p>';
+let itemAberto = null; // o que está na folha de edição
 async function abrirRecorrente(id, comum, avisar = 'fatura') {
   try { await categorias(); } catch (e) { return toast(e.message); }
   if (id) {
     const r = recorrentes.find(x => x.id === id);
     if (!r) return toast('Esse item já foi encerrado.');
     if (r.tipo === 'assinaturas' && !comum) return abrirAssinatura(r);
-    return abrirFolha(TIPOS_FIXOS.find(t => t[0] === r.tipo)[1], esc(r.descricao), `
+    abrirFolha(TIPOS_FIXOS.find(t => t[0] === r.tipo)[1], esc(r.descricao), `
       <input class="big-inp" id="r-valor" inputmode="decimal" value="R$ ${paraCampo(valorAtual(r))}" aria-label="Valor"/>
-      ${r.futuro ? '' : seg('r-escopo', 'O valor vale para', [['sempre', 'Daqui para frente'], ['mes', 'Só ' + nomeMes(dados.mesChave)]], 'sempre')}
+      ${temMedia(r) ? seg('r-media', 'Quanto separar', [['media', 'Pela média'], ['fixo', 'Valor fixo']], r.media && !r.soNesteMes ? 'media' : 'fixo') + `<p class="nota" id="r-media-n">${notaDaMedia(r)}</p>` : ''}
+      ${r.futuro ? '' : `<div id="r-caixa-escopo">${seg('r-escopo', 'O valor vale para', [['sempre', 'Daqui para frente'], ['mes', 'Só ' + nomeMes(dados.mesChave)]], r.media && r.soNesteMes ? 'mes' : 'sempre')}</div>`}
       ${campo('r-desc', 'Nome', `maxlength="60" value="${esc(r.descricao)}"`)}
       ${r.tipo === 'renda' ? '' : `<label class="f-lbl" for="r-cat">Categoria</label><select class="f-sel" id="r-cat">${opcoesCategoria(r.categoria, 'Sem categoria')}</select>`}
       <div class="duas">${['fixos', 'assinaturas', 'parcelado'].includes(r.tipo) ? `<div>${campoDia(r.dia)}</div>` : ''}${r.parcelas ? '' : `<div>${campo('r-fim', 'Último mês (opcional)', `type="month" value="${r.fim || ''}"`)}</div>`}</div>
       ${r.tipo === 'fixos' || r.tipo === 'parcelado' ? campoAviso(r.avisar) : ''}
       <button class="f-btn" onclick="salvarRecorrente(${id})">Salvar</button>
       <button class="rem" onclick="encerrar(${id})">${r.tipo === 'provisionados' ? 'Apagar' : 'Encerrar'}</button>`);
+    itemAberto = id;
+    if ($('r-media')) formularioDaMedia();
+    return;
   }
   abrirFolha('Todo mês', 'Adicionar', `
     <input class="big-inp" id="r-valor" inputmode="decimal" placeholder="R$ 0,00" aria-label="Valor"/>
@@ -1296,6 +1302,18 @@ async function abrirRecorrente(id, comum, avisar = 'fatura') {
     <div id="r-caixa-fim" class="duas"><div>${campoDia()}</div><div>${campo('r-fim', 'Último mês (opcional)', 'type="month"')}</div></div>
     <div id="r-caixa-aviso">${campoAviso(avisar)}</div>
     <button class="f-btn" onclick="salvarRecorrente()">Adicionar</button>`, 'r-valor');
+}
+// Provisionado que acompanha a média da categoria: o valor não se digita, o app refaz todo mês.
+const temMedia = r => r.pelaMedia && !r.futuro && r.fim !== dados.mesChave && (r.media || r.pelaMedia.valor > 0);
+function notaDaMedia(r) {
+  const m = r.pelaMedia, nomes = m.meses.map(x => nomeMes(x)), categoria = curta(r.categoria);
+  const outros = m.categoria - m.valor > 10 ? ` Os outros itens da categoria já cobrem uma parte, então este fica em <b>${brl0(m.valor)}</b>.` : '';
+  return `Vocês gastam <b>${brl0(m.categoria)}</b> por mês em ${esc(categoria)}, pela média de ${emLista(nomes)}, sem viagem nem festa.${outros} O app refaz a conta a cada mês.`;
+}
+function formularioDaMedia() {
+  const media = valorSeg('r-media') === 'media', r = recorrentes.find(x => x.id === itemAberto);
+  $('r-media-n').hidden = !media; $('r-caixa-escopo').hidden = media; $('r-valor').readOnly = media;
+  $('r-valor').value = 'R$ ' + paraCampo(media ? r.pelaMedia.valor : valorAtual(r));
 }
 const campoDia = dia => campo('r-dia', 'Dia da cobrança', `type="number" inputmode="numeric" min="1" max="31" placeholder="ex: 10" value="${dia || ''}"`);
 // Se a cobrança deste mês já caiu, ela fica na conta e o item só sai no mês que vem.
@@ -1313,7 +1331,7 @@ const linhaDaProvisao = (it, acao) => {
 function renderProvisionados() {
   const itens = doTipo('provisionados'), vem = itens.filter(r => r.futuro), linhaDe = r => linha({
     nome: esc(maiuscula(r.descricao)), valor: brl0(valorAtual(r)), acao: `abrirRecorrente(${r.id})`,
-    sub: r.futuro ? (r.fim === r.inicio ? 'só em ' : 'a partir de ') + mesAno(r.inicio) : r.fim === dados.mesChave ? 'só em ' + nomeMes(dados.mesChave) : r.fim ? 'até ' + mesAno(r.fim) : 'todo mês',
+    sub: r.futuro ? (r.fim === r.inicio ? 'só em ' : 'a partir de ') + mesAno(r.inicio) : r.fim === dados.mesChave ? 'só em ' + nomeMes(dados.mesChave) : r.fim ? 'até ' + mesAno(r.fim) : r.media ? (r.soNesteMes ? 'valor só de ' + nomeMes(dados.mesChave) + ', depois volta à média' : r.pelaMedia && r.pelaMedia.meses.length > 1 ? `média dos últimos ${r.pelaMedia.meses.length} meses` : 'média do último mês') : 'todo mês',
   });
   $('parte-topo').innerHTML = botaoDeCima('Adicionar', "abrirGasto('prov')");
   $('parte').innerHTML = dados.provisoes.itens.map(it => {
@@ -1395,7 +1413,7 @@ function salvarRecorrente(id) {
   const valor = lerValor($('r-valor').value), descricao = $('r-desc').value.trim();
   if (valor === null) return erroFolha('Faltou o valor.');
   if (!descricao) return erroFolha('Faltou o nome.');
-  const corpo = { valor, descricao, categoria: $('r-cat') ? $('r-cat').value : '', ...($('r-fim') ? { fim: $('r-fim').value } : {}), ...($('r-dia') ? { dia: $('r-dia').value } : {}), ...($('r-avisar') ? { avisar: valorSeg('r-avisar') } : {}) };
+  const corpo = { valor, descricao, categoria: $('r-cat') ? $('r-cat').value : '', ...($('r-fim') ? { fim: $('r-fim').value } : {}), ...($('r-dia') ? { dia: $('r-dia').value } : {}), ...($('r-avisar') ? { avisar: valorSeg('r-avisar') } : {}), ...($('r-media') ? { media: valorSeg('r-media') === 'media' } : {}) };
   if (id) corpo.escopo = $('r-escopo') ? valorSeg('r-escopo') : 'sempre';
   else { corpo.tipo = $('r-tipo').value; if (corpo.tipo === 'parcelado') { corpo.parcelas = $('r-total').value; corpo.parcelaAtual = $('r-atual').value; delete corpo.fim; } if (corpo.tipo !== 'fixos') delete corpo.avisar; }
   gravar(() => api('/recorrentes' + (id ? '/' + id : ''), id ? 'PATCH' : 'POST', corpo), 'Salvo');

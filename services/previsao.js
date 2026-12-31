@@ -38,6 +38,37 @@ function aplicarProvisoes(transacoes) {
 
 const totalDe = transacoes => arred(soma(aplicarProvisoes(transacoes).linhas, t => t.valor));
 
+// ─── Média por categoria ──────────────────────────────────
+
+/**
+ * Compras sem data que vieram da planilha no meio dos fixos: valem como dia a dia se o nome só aparece em um mês,
+ * ou mais de uma vez no mesmo mês, porque conta fixa vem uma vez só.
+ * meses: os anteriores, com { transacoes }. atuais: as linhas do mês aberto, cujos fixos são fixos de verdade.
+ */
+function comprasSemData(meses, atuais = []) {
+  const chamar = t => String(t.nome || t.descricao).toLowerCase(), mesesDe = {};
+  meses.forEach(m => new Set(m.transacoes.filter(t => t.secao !== 'lancado').map(chamar)).forEach(n => { mesesDe[n] = (mesesDe[n] || 0) + 1; }));
+  atuais.filter(t => t.secao !== 'lancado').forEach(t => { mesesDe[chamar(t)] = 2; });
+  return m => {
+    const soltas = m.transacoes.filter(t => t.secao === 'fixos' && !t.data && t.valor > 0), vezes = {};
+    soltas.forEach(t => { vezes[chamar(t)] = (vezes[chamar(t)] || 0) + 1; });
+    return soltas.filter(t => !t.evento && (mesesDe[chamar(t)] < 2 || vezes[chamar(t)] > 1) && !PARCELA.test(t.descricao) && !/\(\d+[./]\d+\)$/.test(t.descricao));
+  };
+}
+
+/**
+ * Quanto cada categoria leva por mês no dia a dia, pela média dos últimos três meses fechados, sem viagem nem festa.
+ * Mês com poucas compras não serve de referência. Sem nenhum mês que sirva, devolve null.
+ */
+function mediasPorCategoria(anteriores, atuais) {
+  const semData = comprasSemData(anteriores, atuais);
+  const meses = anteriores.slice(-3).map(m => ({ mes: m.mes, compras: [...m.transacoes.filter(t => doDiaADia(t) && !t.evento), ...semData(m)] })).filter(m => m.compras.length >= MINIMO_DE_COMPRAS);
+  if (!meses.length) return null;
+  const por = {};
+  meses.forEach(m => m.compras.forEach(t => { const c = categoriaDe(t); por[c] = (por[c] || 0) + t.valor; }));
+  return { meses: meses.map(m => m.mes), por: Object.fromEntries(Object.entries(por).map(([c, v]) => [c, Math.max(0, arred(v / meses.length))])) };
+}
+
 // ─── Ritmo e previsão ─────────────────────────────────────
 
 const DIAS_DE_CONFIANCA = 7; // com 7 dias de ciclo, o mês atual pesa igual ao histórico
@@ -436,5 +467,5 @@ function notarMes({ mesAnterior, total, gasto, antes, grupos, maior }) {
 
 module.exports = {
   PARCELA, arred, soma, fmt0, doDiaADia, categoriaDe, nomeDoMes,
-  aplicarProvisoes, totalDe, preverMes, limiteDaSemana, mesmaEpoca, creditoDoMes, folegoDoVR, acharSaidas, aprender, ateAqui, notarMes,
+  aplicarProvisoes, totalDe, comprasSemData, mediasPorCategoria, preverMes, limiteDaSemana, mesmaEpoca, creditoDoMes, folegoDoVR, acharSaidas, aprender, ateAqui, notarMes,
 };

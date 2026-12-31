@@ -152,3 +152,18 @@ test('compara as compras do mês com o mesmo ponto do mês passado', () => {
   assert.strictEqual(cedo.antes, null, 'nos primeiros dias não compara');
   assert.deepStrictEqual(P.notarMes(P.ateAqui({ mes: '2027-01', hoje: '2026-12-25', transacoes: [] })), []);
 });
+
+test('média por categoria: só o dia a dia dos três últimos meses, sem viagem, parcela nem conta fixa', () => {
+  const gasto = (data, valor, categoria, descricao = 'compra') => compra(data, valor, categoria, { descricao });
+  const compras = m => Array.from({ length: 20 }, (_, i) => gasto(`${m}-${String(i + 1).padStart(2, '0')}`, 10, 'Mercado'));
+  const solta = (descricao, valor, categoria = 'Mercado') => ({ data: '', secao: 'fixos', descricao, valor, categoria });
+  const meses = [
+    { mes: '2026-08', transacoes: [...compras('2026-08'), solta('Luz', 300), solta('Vendinha', 9)] },
+    { mes: '2026-10', transacoes: [...compras('2026-10'), solta('Luz', 300), solta('Vendinha', 40), solta('Vendinha', 20), solta('Feira', 30), solta('Seguro (5.10)', 500), solta('Fogão 2/3', 500)] },
+    { mes: '2026-11', transacoes: [...compras('2026-11'), { ...gasto('2026-11-05', 900, 'Mercado'), evento: 'Viagem' }, solta('Luz', 300)] },
+    { mes: '2026-12', transacoes: [...compras('2026-12'), gasto('2026-12-20', 60, 'Mercado'), gasto('2026-12-21', 900, 'Mercado', 'TV 1/3'), solta('Internet', 100)] },
+  ];
+  const r = P.mediasPorCategoria(meses, [solta('Internet', 100)]);
+  assert.deepStrictEqual(r, { meses: ['2026-10', '2026-11', '2026-12'], por: { Mercado: 250 } }); // (200 + 90 + 200 + 260) / 3
+  assert.strictEqual(P.mediasPorCategoria([{ mes: '2026-12', transacoes: [] }], []), null);
+});
