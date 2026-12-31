@@ -77,7 +77,7 @@ function aparenciaDoBem(b) {
 // ── Navegação ────────────────────────────────────────────────
 const TELAS = {
   home: () => renderHome(), gastos: () => renderGastos(), metas: () => renderMetas(), investir: () => renderInvestir(),
-  lista: () => renderLista(), plano: () => renderPlano(), limites: () => renderLimites(), analise: () => renderAnalise(), contas: () => renderContas(), bem: () => renderBem(), ajustes: () => renderAjustes(),
+  lista: () => renderLista(), caixa: () => renderCaixa(), plano: () => renderPlano(), limites: () => renderLimites(), analise: () => renderAnalise(), contas: () => renderContas(), bem: () => renderBem(), ajustes: () => renderAjustes(),
   categorias: () => carregarCategorias(), pendencias: () => atualizarSino(),
 };
 function mostrar(id) {
@@ -441,12 +441,14 @@ function seletorDeMes(antes = '') {
   const meses = Object.keys(dados.historico).map((_, i, l) => somarMeses(dados.mesChave, i - l.length + 1)).reverse();
   return `<label class="escolha"><span>${antes ? antes + nomeDoMes(vista.mes).toLowerCase() : nomeDoMes(vista.mes)}</span>${ic('caret-down')}<select aria-label="Mês" onchange="trocarMes(this.value)">${meses.map(m => `<option value="${m}"${m === vista.mes ? ' selected' : ''}>${nomeDoMes(m)}</option>`).join('')}</select></label>`;
 }
-function abrirParte(parte) { parteGastos = parte; if (!vista.atual) vista = doMes; if (abaAtual === 'gastos' && !telaAtual) renderGastos(); else goMain('gastos'); }
+function abrirParte(parte) { if (CAIXAS[parte]) return openSub('caixa', CAIXAS[parte].nome, parte); parteGastos = parte; if (!vista.atual) vista = doMes; if (abaAtual === 'gastos' && !telaAtual) renderGastos(); else goMain('gastos'); }
 const abrirFixos = () => abrirParte('fixos');
 function renderGastos() {
   verTodos = false;
-  $('gastos-body').innerHTML = `<div class="capa"><div id="parte-heroi"></div>
-    <div class="botoes dentro rola" role="group" aria-label="O que ver">${Object.entries(PARTES).map(([id, p]) => `<button data-parte="${id}" class="chip" onclick="trocarParte('${id}')">${p.nome}</button>`).join('')}</div>
+  $('caixa-body').innerHTML = '';
+  $('gastos-body').innerHTML = `<div class="capa" id="parte-heroi"></div>
+    ${vista.atual ? atalhosDasCaixas() : ''}
+    <div class="filtros"><div class="botoes dentro rola" role="group" aria-label="O que ver">${Object.entries(PARTES).map(([id, p]) => `<button data-parte="${id}" class="chip" onclick="trocarParte('${id}')">${p.nome}</button>`).join('')}</div>
     <div class="dentro" id="parte-topo"></div></div>
     <div id="parte"></div>`;
   trocarParte(parteGastos);
@@ -455,21 +457,35 @@ const heroiDoMes = () => heroi(seletorDeMes(), brl0(vista.total), vista.atual ? 
 // Extrato, categorias e as compras do vale são de um mês; o resto olha sempre para o mês atual.
 const PARTES = {
   extrato: { nome: 'Extrato', topo: heroiDoMes, corpo: () => renderExtrato() },
-  vale: { nome: 'Vale', corpo: () => renderVale(), topo: () => {
-    const v = dados.vr, sabe = v && v.saldo !== null;
-    return heroi('Saldo do vale', sabe ? brl0(v.saldo) : 'A informar', v && v.estado === 'acaba-antes' ? 'Nesse ritmo ' + estadoDoVale() : maiuscula(estadoDoVale()));
-  } },
   categorias: { nome: 'Categorias', topo: heroiDoMes, corpo: () => renderCategorias() },
-  provisionados: { nome: 'Provisionados', corpo: () => renderProvisionados(), topo: () => {
-    const p = dados.provisoes.itens, usado = p.some(i => i.abatido > 0);
-    return heroi('Provisionado em ' + nomeMes(dados.mesChave), brl0(p.reduce((s, i) => s + i.provisao, 0)), usado ? `restam ${brl0(p.reduce((s, i) => s + i.sobra, 0))} para usar` : 'já fora do que você pode gastar');
-  } },
   assinaturas: { nome: 'Assinaturas', corpo: () => renderAssinaturas(), topo: () => {
     const total = doTipo('assinaturas').filter(r => !r.futuro && r.fim !== dados.mesChave).reduce((s, r) => s + r.valor, 0);
     return heroi('Assinaturas', brl0(total), `por mês, ${brl0(total * 12)} em um ano`);
   } },
   fixos: { nome: 'Fixos', corpo: () => renderFixos(), topo: () => heroi('Contas fixas e parcelas', brl0(somaDe([...doTipo('fixos'), ...doTipo('parcelado')])), 'em ' + nomeMes(dados.mesChave)) },
 };
+// Não são filtros do extrato: cada um é um dinheiro separado, com a própria tela.
+const CAIXAS = {
+  vale: { nome: 'Vale', atalho: 'Vale', corpo: () => renderVale(), topo: () => {
+    const v = dados.vr, sabe = v && v.saldo !== null;
+    return heroi('Saldo do vale', sabe ? brl0(v.saldo) : 'A informar', v && v.estado === 'acaba-antes' ? 'Nesse ritmo ' + estadoDoVale() : maiuscula(estadoDoVale()));
+  } },
+  provisionados: { nome: 'Provisionados', atalho: 'Provisionado', corpo: () => renderProvisionados(), topo: () => {
+    const p = dados.provisoes.itens, usado = p.some(i => i.abatido > 0);
+    return heroi('Provisionado em ' + nomeMes(dados.mesChave), brl0(p.reduce((s, i) => s + i.provisao, 0)), usado ? `restam ${brl0(p.reduce((s, i) => s + i.sobra, 0))} para usar` : 'já fora do que você pode gastar');
+  } },
+};
+function renderCaixa() {
+  $('gastos-body').innerHTML = ''; // as duas telas usam os mesmos nomes de peças
+  const c = CAIXAS[telaAtual.arg];
+  $('caixa-body').innerHTML = `<div class="capa">${c.topo()}<div class="dentro" id="parte-topo"></div></div><div id="parte"></div>`;
+  c.corpo();
+}
+function atalhosDasCaixas() {
+  const v = dados.vr, p = dados.provisoes.itens, sobra = p.reduce((s, i) => s + i.sobra, 0), total = p.reduce((s, i) => s + i.provisao, 0);
+  const atalho = (id, valor, sub) => `<button class="cartao atalho" onclick="abrirParte('${id}')"><span class="atalho-t">${CAIXAS[id].atalho}${SETA}</span><b>${valor}</b><small>${sub}</small></button>`;
+  return `<div class="atalhos">${atalho('provisionados', brl0(sobra), total ? 'restam de ' + brl0(total) : 'nada separado')}${atalho('vale', v && v.saldo !== null ? brl0(v.saldo) : 'A informar', estadoDoVale())}</div>`;
+}
 function trocarParte(id) {
   parteGastos = id;
   document.querySelectorAll('[data-parte]').forEach(b => {
@@ -483,7 +499,7 @@ function trocarParte(id) {
 async function trocarMes(mes) {
   try {
     vista = mes === dados.mesChave ? doMes : montarVista(await api('/meses/' + mes), false);
-    renderGastos();
+    if (telaAtual) renderCaixa(); else renderGastos();
   } catch (e) { toast(e.message); }
 }
 function renderExtrato() {
